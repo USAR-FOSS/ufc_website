@@ -28,6 +28,14 @@ const activityTypeFor = (activity: GitHubActivity): ActivityType | null => {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
+/** Raised when a member has no usable GitHub connection left to sync (e.g. disconnected after queueing). */
+export class MissingGitHubAuthError extends Error {
+  constructor() {
+    super("GitHub authorization is missing for this user.");
+    this.name = "MissingGitHubAuthError";
+  }
+}
+
 /**
  * Reads GitHub once and brings the database in line with it, writing only what is actually different.
  *
@@ -49,7 +57,7 @@ export async function syncGitHubUser(userId: string) {
   });
 
   if (!user?.githubUsername || !user.githubTokenCiphertext) {
-    throw new Error("GitHub authorization is missing for this user.");
+    throw new MissingGitHubAuthError();
   }
 
   const skipped = (reason: string) => ({
