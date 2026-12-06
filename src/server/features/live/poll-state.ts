@@ -1,5 +1,6 @@
 import "server-only";
 import { getStateRedis } from "@/server/cache/redis";
+import { prisma } from "@/server/db/prisma";
 
 /**
  * What the live poll remembers between runs (when a member was last checked, the events ETag, a promised re-check, who has the dashboard open).
@@ -9,6 +10,8 @@ import { getStateRedis } from "@/server/cache/redis";
  * extra check.
  */
 export const POLL_STATE_KEY = "live:poll";
+export const WATCHING_SECONDS = 150;
+export const livePollSigningKeysConfigured = Boolean(process.env.QSTASH_CURRENT_SIGNING_KEY && process.env.QSTASH_NEXT_SIGNING_KEY);
 
 /** Written by the dashboard presence endpoint, read by the poll: "this member is looking at their dashboard right now". */
 export const watchingField = (userId: string) => `watching:${userId}`;
@@ -106,15 +109,19 @@ export async function siteIsIdle() {
 
 /** Keep a visible member eligible for the worker across two one-minute heartbeats. */
 export async function markWatching(userId: string) {
-  const field = watchingField(userId);
-  const value = encodeState("1", 150);
   const redis = getStateRedis();
   if (!redis) {
-    memory.set(field, value);
+    if (!livePollSigningKeysConfigured) return;
+    // The worker may run in another process. Concurrent heartbeats update this row at most once a minute.
+    const now = Date.now();
+    await prisma.user.updateMany({
+      where: { id: userId, lastActive: { lte: new Date(now - 60_000) } },
+      data: { lastActive: new Date(now) },
+    });
     return;
   }
   try {
-    await redis.hset(POLL_STATE_KEY, { [field]: value });
+    await redis.hset(POLL_STATE_KEY, { [watchingField(userId)]: encodeState("1", WATCHING_SECONDS) });
   } catch (error) {
     console.error("Could not record the open dashboards:", error);
   }

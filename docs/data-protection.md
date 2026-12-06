@@ -40,6 +40,8 @@ delete, and make a bad command or a leaked secret unable to destroy it.
 
 QStash checks due members every five minutes while the site is active. Returning to the dashboard renews presence for the next scheduled run. Visible tabs check stored versions about once a minute. Run `npm run jobs:schedule` after deploying a schedule change.
 
+With QStash configured and Redis absent, a dashboard heartbeat updates the member's `lastActive` timestamp in PostgreSQL at most once a minute. The worker reads it from the primary and treats the member as present for 150 seconds.
+
 ## Do these, in this order
 
 ### 1. Neon: pooled address, direct address, compute size (15 minutes)

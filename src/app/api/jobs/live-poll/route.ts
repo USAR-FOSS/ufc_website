@@ -1,6 +1,6 @@
 import { verifySignatureAppRouter } from "@upstash/qstash/nextjs";
 import { runGatedLivePoll } from "@/server/features/live/live-poll";
-import { siteIsIdle } from "@/server/features/live/poll-state";
+import { livePollSigningKeysConfigured, siteIsIdle } from "@/server/features/live/poll-state";
 
 export const runtime = "nodejs";
 /** A poll stops starting new work after 45 seconds, so a minute is enough to finish what it began. */
@@ -24,8 +24,6 @@ const handler = async () => {
   }
 };
 
-const qstashSigningKeysConfigured = Boolean(process.env.QSTASH_CURRENT_SIGNING_KEY && process.env.QSTASH_NEXT_SIGNING_KEY);
-
-export const POST = qstashSigningKeysConfigured
+export const POST = livePollSigningKeysConfigured
   ? verifySignatureAppRouter(handler)
   : async () => Response.json({ error: "QStash signing keys are not configured" }, { status: 503 });

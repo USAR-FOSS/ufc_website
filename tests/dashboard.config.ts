@@ -17,6 +17,8 @@ export default defineConfig({
       NEXTAUTH_SECRET: sessionSecret,
       UPSTASH_REDIS_REST_URL: "",
       UPSTASH_REDIS_STATE_REST_URL: "",
+      QSTASH_CURRENT_SIGNING_KEY: "",
+      QSTASH_NEXT_SIGNING_KEY: "",
       DATABASE_URL: "postgresql://unused@127.0.0.1:1/unused",
     },
   },
