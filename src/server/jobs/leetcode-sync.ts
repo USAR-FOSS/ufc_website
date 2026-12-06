@@ -1,4 +1,5 @@
 import "server-only";
+import { enqueueBatchedJobs, RECONCILE_BATCH_SIZE, type BatchQueueClient, type EnqueueBatchesResult } from "./batch";
 import { jobUrl, queue } from "./queue";
 
 export type LeetCodeSyncReason = "login" | "recheck" | "scheduled";
@@ -22,4 +23,22 @@ export async function enqueueLeetCodeSync(userId: string, reason: LeetCodeSyncRe
   });
 
   return result.messageId;
+}
+
+/** Queues staggered batched LeetCode sync jobs so daily reconciliation avoids one HTTP delivery per member. */
+export async function enqueueLeetCodeSyncBatches(
+  userIds: readonly string[],
+  reason: LeetCodeSyncReason = "scheduled",
+  options: { batchSize?: number; nowMs?: number; queue?: BatchQueueClient | null; url?: string | null } = {},
+): Promise<EnqueueBatchesResult> {
+  return enqueueBatchedJobs({
+    queue: options.queue !== undefined ? options.queue : queue,
+    url: options.url !== undefined ? options.url : jobUrl("/api/jobs/leetcode-sync"),
+    userIds,
+    reason,
+    prefix: "leetcode-sync",
+    batchSize: options.batchSize ?? RECONCILE_BATCH_SIZE,
+    nowMs: options.nowMs,
+    missingConfigWarning: "LeetCode sync queue is not configured; skipping asynchronous sync.",
+  });
 }
