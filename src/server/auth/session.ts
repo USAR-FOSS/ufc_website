@@ -2,7 +2,7 @@ import "server-only";
 import { getToken } from "next-auth/jwt";
 import type { NextRequest } from "next/server";
 import { needsSignIn } from "@/server/auth/reauth";
-import { reauthRequired, unauthorized } from "@/server/http/api";
+import { ApiError, reauthRequired, unauthorized } from "@/server/http/api";
 
 export interface AuthSession {
   userId: string;
@@ -13,18 +13,25 @@ export interface AuthSession {
 type SessionRead = { session: AuthSession } | { session: null; reauth: boolean };
 
 async function readSession(request: NextRequest): Promise<SessionRead> {
+  const expectedViewer = request.headers.get("X-Dashboard-Viewer");
   const token = await getToken({
     req: request,
     secret: process.env.NEXTAUTH_SECRET,
   });
 
   if (!token || typeof token.userId !== "string" || typeof token.role !== "string" || typeof token.githubUsername !== "string") {
+    if (expectedViewer !== null) throw unauthorized();
     return { session: null, reauth: false };
+  }
+
+  if (expectedViewer !== null && expectedViewer !== token.userId) {
+    throw new ApiError("The signed-in member changed.", 409, { code: "account_changed" }, { "Cache-Control": "private, no-store" });
   }
 
   // Their GitHub connection has run out and could not be renewed, so the sign in cookie is no use any more: it is treated as signed out
   // until they sign in again (which takes them off the list).
   if (await needsSignIn(token.userId)) {
+    if (expectedViewer !== null) throw reauthRequired();
     return { session: null, reauth: true };
   }
 

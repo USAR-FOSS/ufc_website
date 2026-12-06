@@ -8,14 +8,15 @@
     "build": "npx prisma generate && next build",
     "start": "next start",
     "lint": "eslint .",
-    "test": "tsx --conditions=react-server --test 'src/**/*.test.ts'",
+    "test": "tsx --conditions=react-server --test \"src/**/*.test.ts\"",
     "db:seed": "tsx scripts/seed.mts",
     "db:unseed": "tsx scripts/seed.mts unseed",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "jobs:schedule": "tsx scripts/schedule-jobs.mts",
-    "db:ping": "tsx scripts/db-ping.mts"
+    "db:ping": "tsx scripts/db-ping.mts",
+    "test:dashboard": "playwright test --config tests/dashboard.config.ts"
   },
   "dependencies": {
     "@octokit/rest": "^22.0.1",
@@ -36,9 +37,11 @@
     "next-auth": "^4.24.15",
     "prisma": "^7.10.0",
     "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "react-dom": "19.2.8",
+    "swr": "^2.5.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@types/node": "^26",
     "@types/react": "^19",
     "@types/react-dom": "^19",

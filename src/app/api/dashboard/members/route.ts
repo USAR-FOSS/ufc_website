@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { getOrSetCached } from "@/server/cache/cache";
+import { dashboardVersion, getOrSetCached } from "@/server/cache/cache";
 import { prisma } from "@/server/db/prisma";
 import { requireSession } from "@/server/auth/session";
 import { json, withApiErrorHandling } from "@/server/http/api";
@@ -12,13 +12,14 @@ const BIO_MAX = 240;
 export const GET = withApiErrorHandling(async (request: NextRequest) => {
   // Members only. Email addresses are never part of this list, and cannot be searched either, so the list can't be used to find out whose email is whose.
   await requireSession(request);
+  const version = dashboardVersion(request);
   const { searchParams } = new URL(request.url);
 
   // Everyone in one answer, so the page can search and turn pages itself without asking the server again for each keystroke. The answer is
   // the same for every member, so it is built once and shared (and rebuilt when the member list changes).
   if (searchParams.get("all") === "1") {
     const order = searchParams.get("sortBy") === "joined" ? "joined" : searchParams.get("sortBy") === "name" ? "name" : "rank";
-    const payload = await getOrSetCached("members", `all:${order}`, 120, async () => {
+    const payload = await getOrSetCached("members", `all:${order}`, 120, version, async () => {
       const users = await prisma.user.findMany({
         take: ALL_CAP + 1,
         orderBy: { joinedAt: "asc" },
@@ -73,7 +74,7 @@ export const GET = withApiErrorHandling(async (request: NextRequest) => {
   const offset = Math.max(Number(searchParams.get("offset")) || 0, 0);
   const search = (searchParams.get("search")?.trim() || "").slice(0, 60);
   const sortBy = searchParams.get("sortBy") || "rank";
-  const payload = await getOrSetCached("members", `${limit}:${offset}:${sortBy}:${search.toLowerCase()}`, 120, async () => {
+  const payload = await getOrSetCached("members", `${limit}:${offset}:${sortBy}:${search.toLowerCase()}`, 120, version, async () => {
     const where = search
       ? {
           OR: [

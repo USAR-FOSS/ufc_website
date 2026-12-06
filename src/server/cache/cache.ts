@@ -60,8 +60,8 @@ const databaseOf = (namespace: CacheNamespace) => (databases.length ? databases[
  * A few seconds of memory in front of Redis, in each server instance. When something changes, every open dashboard asks for the same few
  * answers at the same moment, and with this the first of them goes to Redis and the rest are answered from memory.
  *
- * A change made on this instance clears it straight away. A change made on another instance is noticed by the dashboard stream within a few
- * seconds (it compares versions), and otherwise the entry simply runs out. So an answer is at most CACHE_L1_SECONDS old. 0 turns it off.
+ * A change made on this instance clears it straight away. A browser that has seen a different version bypasses an older local entry.
+ * Other entries expire after CACHE_L1_SECONDS. 0 turns this layer off.
  */
 const L1_MS = Math.max(0, Number(process.env.CACHE_L1_SECONDS ?? 5) || 0) * 1000;
 const L1_MAX_ENTRIES = 400;
@@ -98,12 +98,17 @@ const copy = <T>(value: T): T => structuredClone(value);
 /* ------------------------------------------------------------------------------------------------ the cache */
 
 /** What is cached under `key`, and the version it was looked up under. Hand the version back to `writeCache` so a late answer can never land on newer data. */
-export async function readCache<T>(namespace: CacheNamespace, key: string): Promise<{ value: T | null; version: string }> {
+export async function readCache<T>(
+  namespace: CacheNamespace,
+  key: string,
+  expectedVersion?: string,
+): Promise<{ value: T | null; version: string | null }> {
   const database = databaseOf(namespace);
-  if (!database) return { value: null, version: "0" };
+  if (!database) return { value: null, version: null };
 
   const nearby = held.get(heldKey(namespace, key));
-  if (nearby && nearby.expires > Date.now()) return { value: copy(nearby.value as T), version: nearby.version };
+  if (nearby && nearby.expires > Date.now() && (expectedVersion === undefined || nearby.version === expectedVersion))
+    return { value: copy(nearby.value as T), version: nearby.version };
 
   const epochBefore = epoch[namespace];
   try {
@@ -114,7 +119,7 @@ export async function readCache<T>(namespace: CacheNamespace, key: string): Prom
     return { value: found === null ? null : copy(found), version: String(version) };
   } catch (error) {
     console.error(`Unable to read ${namespace} cache value:`, error);
-    return { value: null, version: "0" };
+    return { value: null, version: null };
   }
 }
 
@@ -122,9 +127,9 @@ export async function readCache<T>(namespace: CacheNamespace, key: string): Prom
  * Stores a value under the version it was read at. If the data changed while it was being loaded, the version has moved on and this entry is
  * simply never read, instead of putting an old answer in front of everyone for the whole lifetime of the entry.
  */
-export async function writeCache<T>(namespace: CacheNamespace, key: string, version: string, value: T, ttlSeconds: number) {
+export async function writeCache<T>(namespace: CacheNamespace, key: string, version: string | null, value: T, ttlSeconds: number) {
   const database = databaseOf(namespace);
-  if (!database) return;
+  if (!database || version === null) return;
   try {
     await database.redis.set(valueKey(namespace, version, key), value, { ex: ttlSeconds });
   } catch (error) {
@@ -132,31 +137,46 @@ export async function writeCache<T>(namespace: CacheNamespace, key: string, vers
   }
 }
 
-/** Loads that are already running, so a crowd asking for the same thing at the same moment costs one trip to the database. */
-const flights = new Map<string, Promise<unknown>>();
+const reads = new Map<string, Promise<unknown>>();
+const loads = new Map<string, Promise<unknown>>();
+
+async function share<T>(pending: Map<string, Promise<unknown>>, key: string, start: () => Promise<T>): Promise<T> {
+  const running = pending.get(key);
+  if (running) return copy((await running) as T);
+  const promise = start();
+  pending.set(key, promise);
+  try {
+    return await promise;
+  } finally {
+    pending.delete(key);
+  }
+}
+
+/** The browser may have read its version on a different instance. Only Redis decides the version used to store a result. */
+export function dashboardVersion(request: Request) {
+  const value = request.headers.get("X-Dashboard-Version");
+  return value && /^\d{1,16}$/.test(value) ? value : undefined;
+}
 
 /** A cached answer if there is one. Otherwise `loader` runs and its answer is kept for `ttlSeconds` (an answer of null or undefined is never kept). */
-export async function getOrSetCached<T>(namespace: CacheNamespace, key: string, ttlSeconds: number, loader: () => Promise<T>) {
-  const id = heldKey(namespace, key);
-  const running = flights.get(id);
-  if (running) return copy((await running) as T);
-
-  const flight = (async () => {
-    const { value: cached, version } = await readCache<T>(namespace, key);
+export async function getOrSetCached<T>(
+  namespace: CacheNamespace,
+  key: string,
+  ttlSeconds: number,
+  expectedVersion: string | undefined,
+  loader: () => Promise<T>,
+) {
+  const id = `${heldKey(namespace, key)}\u0000${epoch[namespace]}`;
+  // Matching browser hints can share the cache lookup. Only the version Redis returned groups database loads.
+  return share(reads, `${id}\u0000${expectedVersion ?? ""}`, async () => {
+    const { value: cached, version } = await readCache<T>(namespace, key, expectedVersion);
     if (cached !== null) return cached;
-
-    const value = await loader();
-    if (value !== null && value !== undefined) await writeCache(namespace, key, version, value, ttlSeconds);
-    return value;
-  })();
-
-  flights.set(id, flight);
-  try {
-    return await flight;
-  } finally {
-    // Only the one that started it clears it, and only if it is still the one on file.
-    if (flights.get(id) === flight) flights.delete(id);
-  }
+    return share(loads, `${id}\u0000${version ?? ""}`, async () => {
+      const value = await loader();
+      if (value !== null && value !== undefined) await writeCache(namespace, key, version, value, ttlSeconds);
+      return value;
+    });
+  });
 }
 
 export async function invalidateCache(...namespaces: CacheNamespace[]) {
@@ -183,16 +203,12 @@ export async function invalidateCache(...namespaces: CacheNamespace[]) {
 }
 
 export async function getCacheVersions() {
-  const zeroes = () => Object.fromEntries(ALL_NAMESPACES.map((namespace) => [namespace, 0])) as Record<CacheNamespace, number>;
-  // One request per database for all of its namespaces: every open dashboard asks this every few seconds, so each saved request is multiplied
-  // by every tab.
-  if (databases.length === 0) return zeroes();
-
-  const result = zeroes();
+  // A missing counter means its database could not answer. A healthy database with no writes yet returns zero.
+  const result: Partial<Record<CacheNamespace, number>> = {};
   const byDatabase = new Map<Database, CacheNamespace[]>();
   for (const namespace of ALL_NAMESPACES) {
-    const database = databaseOf(namespace)!;
-    byDatabase.set(database, [...(byDatabase.get(database) ?? []), namespace]);
+    const database = databaseOf(namespace);
+    if (database) byDatabase.set(database, [...(byDatabase.get(database) ?? []), namespace]);
   }
 
   await Promise.all(
@@ -207,12 +223,6 @@ export async function getCacheVersions() {
       }
     }),
   );
-
-  // Something changed on another instance: whatever this one is holding for that namespace is from before.
-  for (const [k, entry] of held) {
-    const namespace = k.slice(0, k.indexOf("\u0000")) as CacheNamespace;
-    if (Number(entry.version) < result[namespace]) held.delete(k);
-  }
 
   return result;
 }

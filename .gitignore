@@ -46,3 +46,6 @@ next-env.d.ts
 
 # local QStash dev server binary (run it with `npx @upstash/qstash-cli dev`)
 /qstash
+
+# Playwright browser test output
+/test-results/

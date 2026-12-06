@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Activity, Calendar, Code2, GitCommit, GitPullRequest, Star, Trophy, type LucideIcon } from "lucide-react";
 import { useAuth } from "@/features/auth/auth-provider";
-import { useApi, useVersionStream } from "@/components/dashboard/use-api";
+import { useApi } from "@/components/dashboard/use-api";
+import { useDashboardPolling } from "@/components/dashboard/dashboard-polling";
 import GitHubHeatmap from "@/components/ui/github-heatmap";
 import LeetCodeHeatmap from "@/components/ui/leetcode-heatmap";
 import { GithubIcon } from "@/components/ui/social-icons";
@@ -53,30 +54,31 @@ export default function DashboardPage() {
   const [page, setPage] = useState(1);
   const PER_PAGE = 10;
   const statsReq = useApi<{ stats?: DashboardStats; lastSynced?: string | null }>("/api/dashboard/stats", {
+    namespace: "dashboard",
     errorMessage: "We couldn't load your dashboard just now.",
   });
   const activityReq = useApi<{ activities?: RecentActivity[]; total?: number }>(
     `/api/dashboard/activities?limit=${PER_PAGE}&offset=${(page - 1) * PER_PAGE}`,
+    { namespace: "activity-feed" },
   );
   const stats = statsReq.data?.stats ?? null;
 
-  // A brand new member has not been synced yet, so the first numbers arrive a few seconds after they land here. Pick them up when
-  // the server says they changed, and check on a timer too (for deployments without the live stream), for about a minute.
+  // The first sign-in can finish before the first sync. Try for up to 15 visible, online ticks.
   const waitingForSync = statsReq.data !== null && !statsReq.data.lastSynced;
+  const { active } = useDashboardPolling();
+  const tries = useRef(0);
   const { refresh: refreshStats } = statsReq;
   const { refresh: refreshActivity } = activityReq;
-  useVersionStream("dashboard", refreshStats);
-  useVersionStream("activity-feed", refreshActivity);
   useEffect(() => {
-    if (!waitingForSync) return;
-    let tries = 0;
+    if (!waitingForSync) tries.current = 0;
+    if (!waitingForSync || !active || tries.current >= 15) return;
     const timer = window.setInterval(() => {
       refreshStats();
       refreshActivity();
-      if (++tries >= 15) window.clearInterval(timer);
+      if (++tries.current >= 15) window.clearInterval(timer);
     }, 4_000);
     return () => window.clearInterval(timer);
-  }, [waitingForSync, refreshStats, refreshActivity]);
+  }, [waitingForSync, active, refreshStats, refreshActivity]);
 
   const loading = statsReq.loading;
   const error = statsReq.error;

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Calendar, CheckCircle, Clock, History, MapPin, Pencil, Plus, Users, X } from "lucide-react";
 import { useAuth } from "@/features/auth/auth-provider";
 import { Pin, Tape } from "@/components/home/scrap";
-import { useApi, useVersionStream } from "@/components/dashboard/use-api";
+import { useApi, useDashboardRequest } from "@/components/dashboard/use-api";
 import { Avatar, Empty, ErrorPanel, Field, isAdmin, Modal, PageHeader, useToast } from "@/components/dashboard/ui";
 import { TONE_BG, type Tone } from "@/data/tones";
 import { EventDetailsView } from "@/components/dashboard/event-details";
@@ -61,15 +61,15 @@ const errorOf = async (res: Response, fallback: string) => ((await res.json().ca
 
 export default function DashboardEventsPage() {
   const { user } = useAuth();
+  const request = useDashboardRequest();
   const admin = isAdmin(user?.role);
   const { show, node } = useToast();
 
   const [view, setView] = useState<View>("upcoming");
   const { data, error, loading, reload, refresh } = useApi<{ events?: DashEvent[]; quota?: Quota | null }>(
     `/api/dashboard/events?view=${view}`,
-    { errorMessage: "We couldn't load events just now." },
+    { namespace: "events", errorMessage: "We couldn't load events just now." },
   );
-  useVersionStream("events", refresh); // someone proposed, decided or registered: pick it up without a reload
   // Registering is optimistic: the moment you press the button the card says "You're registered" and the seat count goes up, while the request
   // is still on its way. These are the events that have been shown as registered ahead of the server. If a refresh arrives before the server has
   // caught up, the card stays registered instead of flickering back, and if the request fails the event is taken out again.
@@ -114,7 +114,7 @@ export default function DashboardEventsPage() {
   const openEditor = async (id: string) => {
     setOpening(id);
     try {
-      const res = await fetch(`/api/dashboard/events/${id}`);
+      const res = await request(`/api/dashboard/events/${id}`);
       if (!res.ok) throw new Error(await errorOf(res, "Couldn't open that event."));
       const { event } = (await res.json()) as { event: DashEvent & { details?: EventDetails; updatedAt: string } };
       setEditing({
@@ -136,7 +136,7 @@ export default function DashboardEventsPage() {
     if (!editing) return;
     try {
       setSaving(true);
-      const res = await fetch(`/api/dashboard/events/${editing.id}`, {
+      const res = await request(`/api/dashboard/events/${editing.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...body, expectedUpdatedAt: editing.updatedAt }),
@@ -164,7 +164,7 @@ export default function DashboardEventsPage() {
   const createEvent = async (body: ReturnType<typeof buildProposal>) => {
     try {
       setCreating(true);
-      const res = await fetch("/api/dashboard/events", {
+      const res = await request("/api/dashboard/events", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -193,7 +193,7 @@ export default function DashboardEventsPage() {
 
     mark(true); // the card changes now, before the server has said anything
     try {
-      const res = await fetch(`/api/dashboard/events/${id}/register`, { method: "POST" });
+      const res = await request(`/api/dashboard/events/${id}/register`, { method: "POST" });
       if (!res.ok) {
         const reason = await errorOf(res, "Couldn't register you for that event.");
         // "Already registered" means we were right all along: the server just knew before the page did.
@@ -212,7 +212,7 @@ export default function DashboardEventsPage() {
   const approve = async (id: string) => {
     try {
       setApprovingId(id);
-      const res = await fetch(`/api/dashboard/events/${id}/approve`, { method: "POST" });
+      const res = await request(`/api/dashboard/events/${id}/approve`, { method: "POST" });
       if (!res.ok) throw new Error(await errorOf(res, "Failed to approve event"));
       refresh();
       show("Event approved.");
@@ -232,7 +232,7 @@ export default function DashboardEventsPage() {
     }
     try {
       setRejectingId(rejectFor);
-      const res = await fetch(`/api/dashboard/events/${rejectFor}/reject`, {
+      const res = await request(`/api/dashboard/events/${rejectFor}/reject`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reason }),
@@ -253,7 +253,7 @@ export default function DashboardEventsPage() {
   const withdraw = async (id: string) => {
     try {
       setWithdrawingId(id);
-      const res = await fetch(`/api/dashboard/events/${id}/withdraw`, { method: "POST" });
+      const res = await request(`/api/dashboard/events/${id}/withdraw`, { method: "POST" });
       if (!res.ok) throw new Error(await errorOf(res, "Couldn't withdraw that proposal."));
       refresh();
       show("Proposal withdrawn. It still counts toward today's five.");

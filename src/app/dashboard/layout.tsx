@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/features/auth/auth-provider";
 import { HomeShell } from "@/components/home/home-shell";
 import { Footer } from "@/components/home/footer";
+import { DashboardPolling } from "@/components/dashboard/dashboard-polling";
 import { DashTabs } from "@/components/dashboard/dash-tabs";
 import { SkeletonPage } from "@/components/dashboard/skeleton";
 
@@ -19,8 +20,9 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
   }, [user, router]);
 
   useEffect(() => {
-    if (!loading && !user) router.push("/login");
-  }, [user, loading, router]);
+    // Another tab can sign out after Next has cached a signed-in redirect for /login.
+    if (!loading && !user) window.location.replace("/login");
+  }, [user, loading]);
 
   return (
     <HomeShell>
@@ -29,10 +31,10 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
           {loading || !user ? (
             <SkeletonPage />
           ) : (
-            <>
+            <DashboardPolling key={user.id} viewerId={user.id}>
               <DashTabs />
               {children}
-            </>
+            </DashboardPolling>
           )}
         </div>
       </main>

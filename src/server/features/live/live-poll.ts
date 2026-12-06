@@ -11,9 +11,9 @@ import { markNeedsSignIn, membersNeedingSignIn } from "@/server/auth/reauth";
 import { SERVICE_ACTIVITY_TYPES } from "@/server/features/activity/retention";
 
 /**
- * The live poll. It runs about once a minute, looks at every active member, and does the cheapest possible check for each one: has anything
+ * The live poll. It runs on the QStash schedule, looks at every active member, and does the cheapest possible check for each one: has anything
  * changed on GitHub or LeetCode since we last stored it? If not, it does nothing at all (no sync, no database write, no cache clearing).
- * If something has, it updates that member and clears the caches, and the dashboards that are open pick the change up live.
+ * If something has, it updates that member and clears the caches, and the dashboards that are open pick up the change on their next version check.
  *
  * What counts as "changed", and why it is cheap:
  *  - GitHub: one small GraphQL request returns the three totals we store (contributions, pull requests, issues) and they are compared with the
@@ -225,13 +225,10 @@ const tally = (outcomes: Outcome[]) => ({
 interface PollOptions {
   budgetMs?: number;
   onlyUserIds?: string[];
-  /** Members known to have the dashboard open on this very server, treated as hot even if Redis has not heard about them yet. */
-  watching?: string[];
 }
 
 /**
- * A poll that first checks nobody else has just run one. Both QStash (on its schedule) and a server with a dashboard open start polls, so
- * this keeps them from doubling up. Returns null when it stood aside.
+ * A poll that first checks nobody else has just run one. Overlapping scheduled deliveries share the same gate. Returns null when it stood aside.
  */
 export async function runGatedLivePoll(options: PollOptions = {}) {
   if (!(await claimPoll(40))) return null;
@@ -288,9 +285,8 @@ async function poll(state: PollState, options: PollOptions) {
     state.fetch(["watching", "cold:due", "gh:checked"], ids),
   ]);
   const recentIds = new Set(recent.map((row) => row.userId));
-  const open = new Set(options.watching);
   const isHot = (m: { id: string; liveActiveAt: Date | null }) =>
-    open.has(m.id) || !!state.get("watching", m.id) || (!!m.liveActiveAt && m.liveActiveAt >= hotSince) || recentIds.has(m.id);
+    !!state.get("watching", m.id) || (!!m.liveActiveAt && m.liveActiveAt >= hotSince) || recentIds.has(m.id);
   const isDue = (m: { id: string; liveActiveAt: Date | null }) => isHot(m) || Number(state.get("cold:due", m.id) ?? 0) <= started;
 
   const hot = roster.filter(isHot);

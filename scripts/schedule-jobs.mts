@@ -17,7 +17,7 @@ const JOBS = [
     id: "live-poll",
     path: "/api/jobs/live-poll",
     cron: "*/5 * * * *",
-    what: "check the members who are due for new GitHub and LeetCode activity, every 5 minutes (every minute while a dashboard is open, and not at all after 3 quiet hours)",
+    what: "check the members who are due for new GitHub and LeetCode activity, every 5 minutes, skipping after 3 quiet hours",
   },
   {
     id: "github-reconcile",

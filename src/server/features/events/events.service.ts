@@ -154,8 +154,8 @@ type PublicPage = { events: (ReturnType<typeof present> & { creatorId: string })
  * (a proposal, a decision, a registration) clears them. What differs per person (are you registered, is it yours, how many proposals
  * you have left) is added on top afterwards, and that part is cheap.
  */
-const publicPage = (view: EventView, limit: number, offset: number) =>
-  getOrSetCached<PublicPage>("events", `list:${view}:${limit}:${offset}`, 60, async () => {
+const publicPage = (view: EventView, limit: number, offset: number, version?: string) =>
+  getOrSetCached<PublicPage>("events", `list:${view}:${limit}:${offset}`, 60, version, async () => {
     const where = visibility(view, null);
     const [events, total] = await Promise.all([
       prisma.event.findMany({
@@ -194,7 +194,7 @@ function forViewer<T extends { id: string; creatorId: string }>(events: T[], vie
  * everything that does not depend on something else is asked at the same moment: who the viewer is, how many proposals they have left, what
  * they are registered for, and the events themselves.
  */
-export async function listEvents(viewerId: string | null, options: { view: EventView; limit: number; offset: number }) {
+export async function listEvents(viewerId: string | null, options: { view: EventView; limit: number; offset: number; version?: string }) {
   const isPublic = options.view === "upcoming" || options.view === "past";
   const adminCheck = viewerId
     ? roleOf(viewerId).then(
@@ -211,7 +211,7 @@ export async function listEvents(viewerId: string | null, options: { view: Event
       adminCheck,
       quotaPromise,
       registeredPromise,
-      publicPage(options.view as "upcoming" | "past", options.limit, options.offset),
+      publicPage(options.view as "upcoming" | "past", options.limit, options.offset, options.version),
     ]);
     return { events: forViewer(page.events, viewerId, registered), total: page.total, hasMore: page.hasMore, isAdmin: admin, quota };
   }
