@@ -142,8 +142,16 @@ function Clouds() {
       {clouds.map((c, i) => (
         <div
           key={i}
-          className="drift absolute left-0 rounded-full bg-white blur-2xl"
-          style={{ top: c.top, width: c.w, height: c.h, opacity: c.o, ["--drift" as string]: c.d, animationDelay: c.delay }}
+          className="drift absolute left-0 rounded-full"
+          style={{
+            top: c.top,
+            width: c.w,
+            height: c.h,
+            opacity: c.o,
+            background: "radial-gradient(closest-side, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.55) 45%, transparent 72%)",
+            ["--drift" as string]: c.d,
+            animationDelay: c.delay,
+          }}
         />
       ))}
       {[

@@ -246,7 +246,8 @@ export function SiteNav() {
                 <li key={l.href} className={`relative ${"wide" in l ? "hidden lg:block" : ""}`}>
                   {active && (
                     <m.span
-                      layoutId="nav-active"
+                      initial={{ opacity: 0, scale: 0.94 }}
+                      animate={{ opacity: 1, scale: 1 }}
                       className="absolute inset-0 rounded-xl border-2 border-[var(--ink)] bg-[var(--ink)] shadow-[3px_3px_0_var(--signal)]"
                       style={{ rotate: "-2deg" }}
                       transition={{ type: "spring", stiffness: 420, damping: 30 }}
@@ -257,7 +258,8 @@ export function SiteNav() {
                   </Link>
                   {hovered === l.href && !active && (
                     <m.span
-                      layoutId="nav-blob"
+                      initial={{ opacity: 0, scale: 0.94 }}
+                      animate={{ opacity: 1, scale: 1 }}
                       className="absolute inset-0 rounded-xl border-2 border-[var(--ink)] bg-[var(--butter)] shadow-[2px_2px_0_var(--ink)]"
                       style={{ rotate: "-2deg" }}
                       transition={{ type: "spring", stiffness: 500, damping: 30 }}

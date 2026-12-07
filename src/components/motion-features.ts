@@ -1,3 +1,3 @@
 // Loaded on demand by <LazyMotion> in providers.tsx, after the page has hydrated.
-// domMax adds drag and layout animations on top of the basic set; the stickers and pins need drag.
-export { domMax as default } from "framer-motion";
+// Default to lightweight domAnimation across utility/static pages; routes with drag/layout opt into domMax via <MotionMax>.
+export { domAnimation as default } from "framer-motion";

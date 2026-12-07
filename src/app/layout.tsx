@@ -27,6 +27,7 @@ const fraunces = localFont({
   variable: "--font-fraunces",
   display: "swap",
   adjustFontFallback: "Times New Roman",
+  preload: false,
 });
 
 const dmSans = localFont({
@@ -44,6 +45,7 @@ const spaceMono = localFont({
   variable: "--font-spacemono",
   display: "swap",
   adjustFontFallback: "Arial",
+  preload: false,
 });
 
 // The latin subset of the variable font (weights 400 to 700).
@@ -52,6 +54,7 @@ const caveat = localFont({
   variable: "--font-hand",
   display: "swap",
   adjustFontFallback: "Arial",
+  preload: false,
 });
 
 // A variable font too (weights 400 to 700); the site uses 500 and 700.
@@ -60,6 +63,7 @@ const pixelify = localFont({
   variable: "--font-pixel",
   display: "swap",
   adjustFontFallback: "Arial",
+  preload: false,
 });
 
 // The Cyrillic part of Pixelify Sans. The one character the site takes from it is № (on the ticket sticker). A font file here has no

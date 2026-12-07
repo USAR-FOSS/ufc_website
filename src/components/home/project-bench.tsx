@@ -329,8 +329,11 @@ function Stack({
     <div className="pointer-events-none absolute inset-0 grid place-items-center [perspective-origin:50%_30%] [perspective:1500px]">
       <m.div
         aria-hidden="true"
-        className="absolute bottom-[3%] h-[8%] w-[70%] rounded-[50%] bg-[var(--ink)] blur-xl"
-        style={{ opacity: groundOpacity }}
+        className="absolute bottom-[3%] h-[8%] w-[70%] rounded-[50%]"
+        style={{
+          opacity: groundOpacity,
+          background: "radial-gradient(closest-side, rgba(20, 20, 15, 0.65), transparent 72%)",
+        }}
       />
       <m.div
         className="relative aspect-[16/10] w-[var(--pw)] will-change-transform [--gap:calc(var(--pw)*0.33)] [--pw:min(23rem,70vw,40svh)] [transform-style:preserve-3d] sm:[--pw:min(32rem,52vw,50svh)] lg:[--pw:min(38rem,37vw,58svh)]"

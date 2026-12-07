@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { m } from "framer-motion";
+import { MotionMax } from "@/components/motion-max";
 import { Crown, Search, TrendingUp, Users } from "lucide-react";
 import { useAuth } from "@/features/auth/auth-provider";
 import { GithubIcon } from "@/components/ui/social-icons";
@@ -166,297 +167,301 @@ export default function LeaderboardPage() {
   const podiumRows = rows.slice(0, 3);
 
   return (
-    <div className="space-y-12">
-      <PageHeader
-        eyebrow="§ leaderboard · friendly competition"
-        title="The club"
-        accent="leaderboard."
-        tone="pink"
-        art="sparkle"
-        sub="Points come from commits, pull requests, issues and LeetCode problems. They're for fun, so nobody is competing against you."
-      >
-        {SORTS.map((s) => (
-          <button
-            key={s.key}
-            onClick={() => setSortBy(s.key)}
-            aria-pressed={sortBy === s.key}
-            className={`btn btn-sm ${sortBy === s.key ? "btn-ink" : "btn-paper"}`}
-          >
-            {s.icon}
-            {s.label}
-          </button>
-        ))}
-        <span className="ml-auto hidden items-center gap-2 sm:flex">
-          <Badge tone="signal" className="!px-3 !py-1 !text-[0.72rem]">
-            <span className="mr-2 inline-block size-2 animate-pulse rounded-full bg-[var(--ink)]" />
-            updates live
-          </Badge>
-        </span>
-      </PageHeader>
-
-      {rows.length === 0 ? (
-        <Empty
-          art="rocket"
-          title="The board is empty"
-          body="Nobody has any points yet. Make a commit, open a PR or solve a problem and it'll show up here."
-        />
-      ) : (
-        <>
-          {/* the board in numbers */}
-          <ul className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            {[
-              { n: totals.members, l: "on the board", tone: "#c7b3ff" },
-              { n: totals.points.toLocaleString(), l: `${unit} earned`, tone: "#ffe36e" },
-              { n: totals.commits.toLocaleString(), l: "commits", tone: "#9af2c6" },
-              { n: totals.prs.toLocaleString(), l: "pull requests", tone: "#ffb3cf" },
-            ].map((s) => (
-              <li
-                key={s.l}
-                className="rounded-2xl border-[2.5px] border-[var(--ink)] px-5 py-4 shadow-[4px_4px_0_var(--ink)]"
-                style={{ background: s.tone }}
-              >
-                <p className="serif text-[clamp(2.2rem,3.6vw,3.2rem)] leading-[0.9]">{s.n}</p>
-                <p className="code mt-2 text-[0.64rem] font-bold uppercase tracking-widest text-[var(--ink)]/65">{s.l}</p>
-              </li>
-            ))}
-          </ul>
-
-          {/* where you stand */}
-          {me ? (
-            <section
-              className="relative border-[2.5px] border-[var(--ink)] bg-[var(--ink)] p-6 text-[var(--cream)] shadow-[7px_7px_0_var(--signal)] sm:p-8"
-              style={{ borderRadius: "1.5rem" }}
+    <MotionMax>
+      <div className="space-y-12">
+        <PageHeader
+          eyebrow="§ leaderboard · friendly competition"
+          title="The club"
+          accent="leaderboard."
+          tone="pink"
+          art="sparkle"
+          sub="Points come from commits, pull requests, issues and LeetCode problems. They're for fun, so nobody is competing against you."
+        >
+          {SORTS.map((s) => (
+            <button
+              key={s.key}
+              onClick={() => setSortBy(s.key)}
+              aria-pressed={sortBy === s.key}
+              className={`btn btn-sm ${sortBy === s.key ? "btn-ink" : "btn-paper"}`}
             >
-              <Tape tone="signal" className="-top-3 left-10" rotate={-4} />
-              <div className="flex flex-wrap items-center gap-x-8 gap-y-5">
-                <div className="flex items-center gap-4">
-                  <Avatar src={me.avatar} name={me.name} size={64} />
-                  <div className="leading-tight">
-                    <p className="code text-[0.7rem] font-bold uppercase tracking-widest text-[var(--signal)]">where you stand</p>
-                    <p className="serif text-[clamp(3rem,5vw,4.4rem)] leading-[0.9]">#{me.place}</p>
-                  </div>
-                </div>
-                <div className="min-w-[14rem] flex-1">
-                  <p className="text-[1.15rem] font-bold leading-snug">
-                    {me.place === 1 ? (
-                      <>
-                        You&apos;re leading the club with <span className="text-[var(--butter)]">{me.score} points</span>. Don&apos;t look
-                        back.
-                      </>
-                    ) : ahead ? (
-                      <>
-                        <span className="text-[var(--butter)]">
-                          {ahead.score - me.score + 1} {ahead.score - me.score + 1 === 1 ? "point" : "points"}
-                        </span>{" "}
-                        to pass {ahead.name} and move up.
-                      </>
-                    ) : (
-                      <>You&apos;re on the board with {me.score} points.</>
-                    )}
-                  </p>
-                  <div className="mt-3 h-3.5 overflow-hidden rounded-full border-2 border-[var(--cream)]/80 bg-[var(--cream)]/10">
-                    <div
-                      className="grow-bar h-full rounded-full bg-[var(--signal)]"
-                      style={{ width: `${top ? Math.max(4, (me.score / top) * 100) : 0}%` }}
-                    />
-                  </div>
-                  <p className="code mt-1.5 text-[0.66rem] font-bold uppercase tracking-widest opacity-60">
-                    {me.score} of the leader&apos;s {top} points
-                  </p>
-                </div>
-              </div>
-            </section>
-          ) : (
-            <Panel tone="sky">
-              <p className="hand text-[1.7rem] leading-none">you&apos;re not on the board yet</p>
-              <p className="mt-3 max-w-xl text-[var(--ink)]/75">
-                Your first commit, pull request or solved problem puts you on it. Your GitHub data syncs on its own in the background after
-                you sign in.
-              </p>
-            </Panel>
-          )}
+              {s.icon}
+              {s.label}
+            </button>
+          ))}
+          <span className="ml-auto hidden items-center gap-2 sm:flex">
+            <Badge tone="signal" className="!px-3 !py-1 !text-[0.72rem]">
+              <span className="mr-2 inline-block size-2 animate-pulse rounded-full bg-[var(--ink)]" />
+              updates live
+            </Badge>
+          </span>
+        </PageHeader>
 
-          {/* podium */}
-          <section>
-            <h2 className="mb-10 flex items-center gap-3 text-[clamp(1.9rem,3.4vw,2.8rem)] leading-none">
-              <Crown className="size-8" strokeWidth={2.4} />
-              The <span className="serif text-[var(--signal-deep)]">podium.</span>
-            </h2>
-            <div className="mx-auto grid max-w-3xl grid-cols-3 items-end gap-3 sm:gap-5">
-              {PODIUM.map((def) => (
-                <PodiumSlot key={def.place} def={def} row={podiumRows[def.place - 1]} by={sortBy} />
-              ))}
-            </div>
-            <div className="mx-auto h-3 max-w-3xl border-2 border-[var(--ink)] bg-[var(--ink)]" aria-hidden="true" />
-          </section>
-
-          {/* the table */}
-          <section>
-            <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-              <h2 className="text-[clamp(1.9rem,3.4vw,2.8rem)] leading-none">
-                Everyone, <span className="serif text-[var(--signal-deep)]">ranked.</span>
-              </h2>
-              <label className="relative block w-full sm:w-72">
-                <span className="sr-only">Find a member</span>
-                <Search
-                  className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-[var(--ink)]/55"
-                  strokeWidth={2.8}
-                />
-                <input
-                  type="search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Find someone…"
-                  className="field !py-2 !pl-11 !text-[0.95rem]"
-                />
-              </label>
-            </div>
-
-            <div
-              className="border-[2.5px] border-[var(--ink)] bg-[var(--cream)] shadow-[7px_7px_0_var(--ink)]"
-              style={{ borderRadius: "1.25rem" }}
-            >
-              {/* column heads */}
-              <div
-                className="code hidden items-center gap-4 border-b-[2.5px] border-[var(--ink)] bg-[var(--ink)] px-5 py-3 text-[0.64rem] font-bold uppercase tracking-widest text-[var(--cream)] md:flex"
-                style={{ borderRadius: "1rem 1rem 0 0" }}
-              >
-                <span className="w-12 text-center">rank</span>
-                <span className="min-w-0 flex-1">member</span>
-                {showGithub && (
-                  <div className="hidden xl:flex">
-                    <span className="w-[4.25rem] text-center">commits</span>
-                    <span className="w-[4.25rem] text-center">PRs</span>
-                    <span className="w-[4.25rem] text-center">issues</span>
-                  </div>
-                )}
-                {showLeet && (
-                  <div className="hidden xl:flex">
-                    <span className="w-[4.25rem] text-center">easy</span>
-                    <span className="w-[4.25rem] text-center">medium</span>
-                    <span className="w-[4.25rem] text-center">hard</span>
-                  </div>
-                )}
-                <span className="w-56 text-right">{unit}</span>
-              </div>
-
-              {filtered.length === 0 ? (
-                <p className="px-6 py-12 text-center text-[var(--ink)]/65">Nobody matches &ldquo;{query}&rdquo;.</p>
-              ) : (
-                <ol>
-                  {filtered.map((r, i) => {
-                    const mine = isMe(r);
-                    const medal = r.place <= 3 ? MEDAL_BG[r.place] : undefined;
-                    return (
-                      <m.li
-                        key={r.id}
-                        layout="position"
-                        initial={{ opacity: 0, x: -16 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ delay: Math.min(i, 12) * 0.035, duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-                        className={`flex flex-wrap items-center gap-x-4 gap-y-2 border-b-2 border-dashed border-[var(--ink)]/20 px-4 py-3.5 last:border-b-0 sm:px-5 ${mine ? "bg-[var(--signal)]/35" : ""}`}
-                      >
-                        <span className="grid w-12 shrink-0 place-items-center">
-                          {medal ? (
-                            <span
-                              className="grid size-10 place-items-center rounded-full border-2 border-[var(--ink)] text-[1.15rem] font-extrabold shadow-[2px_2px_0_var(--ink)]"
-                              style={{ background: medal }}
-                            >
-                              {r.place}
-                            </span>
-                          ) : (
-                            <span className="serif text-[1.9rem] leading-none text-[var(--ink)]/55">{r.place}</span>
-                          )}
-                        </span>
-
-                        <div className="flex min-w-0 flex-1 basis-44 items-center gap-3">
-                          <Avatar src={r.avatar} name={r.name} size={44} />
-                          <div className="min-w-0 leading-tight">
-                            <p className="flex items-center gap-2 text-[1.05rem] font-extrabold">
-                              <span className="truncate">{r.name}</span>
-                              {mine && (
-                                <span className="pixel shrink-0 rounded-full border-2 border-[var(--ink)] bg-[var(--butter)] px-2 text-[0.68rem] leading-5">
-                                  YOU
-                                </span>
-                              )}
-                            </p>
-                            {r.githubUsername && (
-                              <p className="code truncate text-[0.7rem] font-bold text-[var(--ink)]/55">@{r.githubUsername}</p>
-                            )}
-                            {/* below xl the stat columns are hidden, so the numbers live under the name */}
-                            <p className="mt-0.5 text-[0.74rem] font-semibold text-[var(--ink)]/60 xl:hidden">
-                              {showGithub && `${r.stats.commits} commits · ${r.stats.pullRequests} PRs · ${r.stats.issues} issues`}
-                              {sortBy === "totalPoints" && r.leetcodeStats ? " · " : ""}
-                              {showLeet &&
-                                r.leetcodeStats &&
-                                `${r.leetcodeStats.easySolved}/${r.leetcodeStats.mediumSolved}/${r.leetcodeStats.hardSolved} E/M/H`}
-                            </p>
-                          </div>
-                        </div>
-
-                        {showGithub && (
-                          <div className="hidden xl:flex">
-                            <Cell n={r.stats.commits} label="commits" />
-                            <Cell n={r.stats.pullRequests} label="pull requests" />
-                            <Cell n={r.stats.issues} label="issues" />
-                          </div>
-                        )}
-                        {showLeet && (
-                          <div className="hidden xl:flex">
-                            <Cell n={r.leetcodeStats?.easySolved} label="easy" />
-                            <Cell n={r.leetcodeStats?.mediumSolved} label="medium" />
-                            <Cell n={r.leetcodeStats?.hardSolved} label="hard" />
-                          </div>
-                        )}
-
-                        <div className="w-full shrink-0 sm:w-56">
-                          <p className="text-right text-[1.45rem] font-extrabold leading-none">{r.score}</p>
-                          <div className="mt-1.5 h-2.5 overflow-hidden rounded-full border-2 border-[var(--ink)] bg-white">
-                            <div
-                              className="grow-bar h-full rounded-full"
-                              style={{
-                                width: `${top ? Math.max(3, (r.score / top) * 100) : 0}%`,
-                                background: medal ?? "var(--signal)",
-                                ["--d" as string]: `${Math.min(i, 12) * 40}ms`,
-                              }}
-                            />
-                          </div>
-                        </div>
-                      </m.li>
-                    );
-                  })}
-                </ol>
-              )}
-            </div>
-            <p className="code mt-4 flex items-center gap-2 text-[0.66rem] font-bold uppercase tracking-widest text-[var(--ink)]/50">
-              <Users size={13} /> showing {filtered.length} of {rows.length}
-            </p>
-          </section>
-
-          {/* how points work */}
-          <section>
-            <h2 className="mb-6 text-[clamp(1.9rem,3.4vw,2.8rem)] leading-none">
-              How the points <span className="serif text-[var(--signal-deep)]">work.</span>
-            </h2>
-            <ul className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
-              {RULES.map((r) => (
+        {rows.length === 0 ? (
+          <Empty
+            art="rocket"
+            title="The board is empty"
+            body="Nobody has any points yet. Make a commit, open a PR or solve a problem and it'll show up here."
+          />
+        ) : (
+          <>
+            {/* the board in numbers */}
+            <ul className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              {[
+                { n: totals.members, l: "on the board", tone: "#c7b3ff" },
+                { n: totals.points.toLocaleString(), l: `${unit} earned`, tone: "#ffe36e" },
+                { n: totals.commits.toLocaleString(), l: "commits", tone: "#9af2c6" },
+                { n: totals.prs.toLocaleString(), l: "pull requests", tone: "#ffb3cf" },
+              ].map((s) => (
                 <li
-                  key={r.what}
-                  className="rounded-2xl border-[2.5px] border-[var(--ink)] px-4 py-4 text-center shadow-[4px_4px_0_var(--ink)]"
-                  style={{ background: r.tone }}
+                  key={s.l}
+                  className="rounded-2xl border-[2.5px] border-[var(--ink)] px-5 py-4 shadow-[4px_4px_0_var(--ink)]"
+                  style={{ background: s.tone }}
                 >
-                  <p className="serif text-[2.6rem] leading-[0.9]">{r.n}</p>
-                  <p className="code mt-2 text-[0.66rem] font-bold uppercase leading-snug tracking-widest text-[var(--ink)]/70">{r.what}</p>
+                  <p className="serif text-[clamp(2.2rem,3.6vw,3.2rem)] leading-[0.9]">{s.n}</p>
+                  <p className="code mt-2 text-[0.64rem] font-bold uppercase tracking-widest text-[var(--ink)]/65">{s.l}</p>
                 </li>
               ))}
             </ul>
-            <p className="mt-5 max-w-2xl text-[0.98rem] leading-relaxed text-[var(--ink)]/70">
-              Combined adds your GitHub and LeetCode points together. The board refreshes by itself, so you can leave this page open and
-              watch it move.
-            </p>
-          </section>
-        </>
-      )}
-    </div>
+
+            {/* where you stand */}
+            {me ? (
+              <section
+                className="relative border-[2.5px] border-[var(--ink)] bg-[var(--ink)] p-6 text-[var(--cream)] shadow-[7px_7px_0_var(--signal)] sm:p-8"
+                style={{ borderRadius: "1.5rem" }}
+              >
+                <Tape tone="signal" className="-top-3 left-10" rotate={-4} />
+                <div className="flex flex-wrap items-center gap-x-8 gap-y-5">
+                  <div className="flex items-center gap-4">
+                    <Avatar src={me.avatar} name={me.name} size={64} />
+                    <div className="leading-tight">
+                      <p className="code text-[0.7rem] font-bold uppercase tracking-widest text-[var(--signal)]">where you stand</p>
+                      <p className="serif text-[clamp(3rem,5vw,4.4rem)] leading-[0.9]">#{me.place}</p>
+                    </div>
+                  </div>
+                  <div className="min-w-[14rem] flex-1">
+                    <p className="text-[1.15rem] font-bold leading-snug">
+                      {me.place === 1 ? (
+                        <>
+                          You&apos;re leading the club with <span className="text-[var(--butter)]">{me.score} points</span>. Don&apos;t look
+                          back.
+                        </>
+                      ) : ahead ? (
+                        <>
+                          <span className="text-[var(--butter)]">
+                            {ahead.score - me.score + 1} {ahead.score - me.score + 1 === 1 ? "point" : "points"}
+                          </span>{" "}
+                          to pass {ahead.name} and move up.
+                        </>
+                      ) : (
+                        <>You&apos;re on the board with {me.score} points.</>
+                      )}
+                    </p>
+                    <div className="mt-3 h-3.5 overflow-hidden rounded-full border-2 border-[var(--cream)]/80 bg-[var(--cream)]/10">
+                      <div
+                        className="grow-bar h-full rounded-full bg-[var(--signal)]"
+                        style={{ width: `${top ? Math.max(4, (me.score / top) * 100) : 0}%` }}
+                      />
+                    </div>
+                    <p className="code mt-1.5 text-[0.66rem] font-bold uppercase tracking-widest opacity-60">
+                      {me.score} of the leader&apos;s {top} points
+                    </p>
+                  </div>
+                </div>
+              </section>
+            ) : (
+              <Panel tone="sky">
+                <p className="hand text-[1.7rem] leading-none">you&apos;re not on the board yet</p>
+                <p className="mt-3 max-w-xl text-[var(--ink)]/75">
+                  Your first commit, pull request or solved problem puts you on it. Your GitHub data syncs on its own in the background
+                  after you sign in.
+                </p>
+              </Panel>
+            )}
+
+            {/* podium */}
+            <section>
+              <h2 className="mb-10 flex items-center gap-3 text-[clamp(1.9rem,3.4vw,2.8rem)] leading-none">
+                <Crown className="size-8" strokeWidth={2.4} />
+                The <span className="serif text-[var(--signal-deep)]">podium.</span>
+              </h2>
+              <div className="mx-auto grid max-w-3xl grid-cols-3 items-end gap-3 sm:gap-5">
+                {PODIUM.map((def) => (
+                  <PodiumSlot key={def.place} def={def} row={podiumRows[def.place - 1]} by={sortBy} />
+                ))}
+              </div>
+              <div className="mx-auto h-3 max-w-3xl border-2 border-[var(--ink)] bg-[var(--ink)]" aria-hidden="true" />
+            </section>
+
+            {/* the table */}
+            <section>
+              <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+                <h2 className="text-[clamp(1.9rem,3.4vw,2.8rem)] leading-none">
+                  Everyone, <span className="serif text-[var(--signal-deep)]">ranked.</span>
+                </h2>
+                <label className="relative block w-full sm:w-72">
+                  <span className="sr-only">Find a member</span>
+                  <Search
+                    className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-[var(--ink)]/55"
+                    strokeWidth={2.8}
+                  />
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Find someone…"
+                    className="field !py-2 !pl-11 !text-[0.95rem]"
+                  />
+                </label>
+              </div>
+
+              <div
+                className="border-[2.5px] border-[var(--ink)] bg-[var(--cream)] shadow-[7px_7px_0_var(--ink)]"
+                style={{ borderRadius: "1.25rem" }}
+              >
+                {/* column heads */}
+                <div
+                  className="code hidden items-center gap-4 border-b-[2.5px] border-[var(--ink)] bg-[var(--ink)] px-5 py-3 text-[0.64rem] font-bold uppercase tracking-widest text-[var(--cream)] md:flex"
+                  style={{ borderRadius: "1rem 1rem 0 0" }}
+                >
+                  <span className="w-12 text-center">rank</span>
+                  <span className="min-w-0 flex-1">member</span>
+                  {showGithub && (
+                    <div className="hidden xl:flex">
+                      <span className="w-[4.25rem] text-center">commits</span>
+                      <span className="w-[4.25rem] text-center">PRs</span>
+                      <span className="w-[4.25rem] text-center">issues</span>
+                    </div>
+                  )}
+                  {showLeet && (
+                    <div className="hidden xl:flex">
+                      <span className="w-[4.25rem] text-center">easy</span>
+                      <span className="w-[4.25rem] text-center">medium</span>
+                      <span className="w-[4.25rem] text-center">hard</span>
+                    </div>
+                  )}
+                  <span className="w-56 text-right">{unit}</span>
+                </div>
+
+                {filtered.length === 0 ? (
+                  <p className="px-6 py-12 text-center text-[var(--ink)]/65">Nobody matches &ldquo;{query}&rdquo;.</p>
+                ) : (
+                  <ol>
+                    {filtered.map((r, i) => {
+                      const mine = isMe(r);
+                      const medal = r.place <= 3 ? MEDAL_BG[r.place] : undefined;
+                      return (
+                        <m.li
+                          key={r.id}
+                          layout="position"
+                          initial={{ opacity: 0, x: -16 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          transition={{ delay: Math.min(i, 12) * 0.035, duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+                          className={`flex flex-wrap items-center gap-x-4 gap-y-2 border-b-2 border-dashed border-[var(--ink)]/20 px-4 py-3.5 last:border-b-0 sm:px-5 ${mine ? "bg-[var(--signal)]/35" : ""}`}
+                        >
+                          <span className="grid w-12 shrink-0 place-items-center">
+                            {medal ? (
+                              <span
+                                className="grid size-10 place-items-center rounded-full border-2 border-[var(--ink)] text-[1.15rem] font-extrabold shadow-[2px_2px_0_var(--ink)]"
+                                style={{ background: medal }}
+                              >
+                                {r.place}
+                              </span>
+                            ) : (
+                              <span className="serif text-[1.9rem] leading-none text-[var(--ink)]/55">{r.place}</span>
+                            )}
+                          </span>
+
+                          <div className="flex min-w-0 flex-1 basis-44 items-center gap-3">
+                            <Avatar src={r.avatar} name={r.name} size={44} />
+                            <div className="min-w-0 leading-tight">
+                              <p className="flex items-center gap-2 text-[1.05rem] font-extrabold">
+                                <span className="truncate">{r.name}</span>
+                                {mine && (
+                                  <span className="pixel shrink-0 rounded-full border-2 border-[var(--ink)] bg-[var(--butter)] px-2 text-[0.68rem] leading-5">
+                                    YOU
+                                  </span>
+                                )}
+                              </p>
+                              {r.githubUsername && (
+                                <p className="code truncate text-[0.7rem] font-bold text-[var(--ink)]/55">@{r.githubUsername}</p>
+                              )}
+                              {/* below xl the stat columns are hidden, so the numbers live under the name */}
+                              <p className="mt-0.5 text-[0.74rem] font-semibold text-[var(--ink)]/60 xl:hidden">
+                                {showGithub && `${r.stats.commits} commits · ${r.stats.pullRequests} PRs · ${r.stats.issues} issues`}
+                                {sortBy === "totalPoints" && r.leetcodeStats ? " · " : ""}
+                                {showLeet &&
+                                  r.leetcodeStats &&
+                                  `${r.leetcodeStats.easySolved}/${r.leetcodeStats.mediumSolved}/${r.leetcodeStats.hardSolved} E/M/H`}
+                              </p>
+                            </div>
+                          </div>
+
+                          {showGithub && (
+                            <div className="hidden xl:flex">
+                              <Cell n={r.stats.commits} label="commits" />
+                              <Cell n={r.stats.pullRequests} label="pull requests" />
+                              <Cell n={r.stats.issues} label="issues" />
+                            </div>
+                          )}
+                          {showLeet && (
+                            <div className="hidden xl:flex">
+                              <Cell n={r.leetcodeStats?.easySolved} label="easy" />
+                              <Cell n={r.leetcodeStats?.mediumSolved} label="medium" />
+                              <Cell n={r.leetcodeStats?.hardSolved} label="hard" />
+                            </div>
+                          )}
+
+                          <div className="w-full shrink-0 sm:w-56">
+                            <p className="text-right text-[1.45rem] font-extrabold leading-none">{r.score}</p>
+                            <div className="mt-1.5 h-2.5 overflow-hidden rounded-full border-2 border-[var(--ink)] bg-white">
+                              <div
+                                className="grow-bar h-full rounded-full"
+                                style={{
+                                  width: `${top ? Math.max(3, (r.score / top) * 100) : 0}%`,
+                                  background: medal ?? "var(--signal)",
+                                  ["--d" as string]: `${Math.min(i, 12) * 40}ms`,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        </m.li>
+                      );
+                    })}
+                  </ol>
+                )}
+              </div>
+              <p className="code mt-4 flex items-center gap-2 text-[0.66rem] font-bold uppercase tracking-widest text-[var(--ink)]/50">
+                <Users size={13} /> showing {filtered.length} of {rows.length}
+              </p>
+            </section>
+
+            {/* how points work */}
+            <section>
+              <h2 className="mb-6 text-[clamp(1.9rem,3.4vw,2.8rem)] leading-none">
+                How the points <span className="serif text-[var(--signal-deep)]">work.</span>
+              </h2>
+              <ul className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
+                {RULES.map((r) => (
+                  <li
+                    key={r.what}
+                    className="rounded-2xl border-[2.5px] border-[var(--ink)] px-4 py-4 text-center shadow-[4px_4px_0_var(--ink)]"
+                    style={{ background: r.tone }}
+                  >
+                    <p className="serif text-[2.6rem] leading-[0.9]">{r.n}</p>
+                    <p className="code mt-2 text-[0.66rem] font-bold uppercase leading-snug tracking-widest text-[var(--ink)]/70">
+                      {r.what}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-5 max-w-2xl text-[0.98rem] leading-relaxed text-[var(--ink)]/70">
+                Combined adds your GitHub and LeetCode points together. The board refreshes by itself, so you can leave this page open and
+                watch it move.
+              </p>
+            </section>
+          </>
+        )}
+      </div>
+    </MotionMax>
   );
 }

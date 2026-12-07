@@ -1,8 +1,12 @@
 "use client";
 
 import { useEffect, useRef, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
+import { MotionMax } from "@/components/motion-max";
 import { SiteNav } from "./site-nav";
 import "./home.css";
+
+const DRAG_ROUTES = new Set(["/", "/about", "/achievements"]);
 
 /** Client frame for the landing page: smooth scrolling, the navigation, and pausing what nobody can see. */
 export function HomeShell({ children }: { children: ReactNode }) {
@@ -52,10 +56,15 @@ export function HomeShell({ children }: { children: ReactNode }) {
     return () => io.disconnect();
   }, []);
 
-  return (
+  const pathname = usePathname();
+  const needsDrag = pathname !== null && DRAG_ROUTES.has(pathname);
+
+  const shell = (
     <div ref={root} className="ufc-home">
       <SiteNav />
       {children}
     </div>
   );
+
+  return needsDrag ? <MotionMax>{shell}</MotionMax> : shell;
 }

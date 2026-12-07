@@ -222,7 +222,7 @@ export function Modal({
       {open && (
         <m.div
           data-lenis-prevent
-          className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-[rgba(9,12,10,0.65)] p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-[rgba(9,12,10,0.72)] p-4"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}

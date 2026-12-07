@@ -6,11 +6,12 @@
   --fg: #eafaf0;
 }
 
-* {
-  box-sizing: border-box;
-  border-color: oklch(0.922 0 0);
-  scrollbar-width: thin;
-  scrollbar-color: rgba(34, 197, 94, 0.25) transparent;
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: oklch(0.922 0 0);
+  }
 }
 
 html,
@@ -18,10 +19,8 @@ body {
   height: 100%;
   background: var(--bg);
   color: var(--fg);
-}
-
-html {
-  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(34, 197, 94, 0.25) transparent;
 }
 
 /* Thin sleek scrollbar */
