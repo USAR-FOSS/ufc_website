@@ -1,39 +1,10 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
-import Image from "next/image";
+import { useEffect, useRef } from "react";
 import type Matter from "matter-js";
-import { StickerArt, ART_SIZE, type ArtId } from "./sticker-art";
+import type { PileItem } from "./sticker-art";
 
-export type PileItem = {
-  id: string;
-  w: number;
-  h: number;
-  /** Treat the body as a circle (seals, coins) so it rolls instead of tipping over. */
-  round?: boolean;
-  node: ReactNode;
-};
-
-/** A pile item from one of our SVG doodles. */
-export const artItem = (id: ArtId, round = false): PileItem => ({
-  id,
-  w: ART_SIZE[id][0],
-  h: ART_SIZE[id][1],
-  round,
-  node: <StickerArt id={id} className="die-cut size-full" />,
-});
-
-/** A pile item from a picture in /public. `outline: false` swaps the white die-cut border for a soft shadow. */
-export const imgItem = (id: string, src: string, alt: string, w: number, h: number, outline = true): PileItem => ({
-  id,
-  w,
-  h,
-  node: (
-    <div className={`${outline ? "die-cut" : "soft-shadow"} relative size-full`}>
-      <Image src={src} alt={alt} fill sizes={`${w}px`} className="object-contain" draggable={false} />
-    </div>
-  ),
-});
+export type { PileItem };
 
 /**
  * Stickers that really fall: they drop in from above, tumble, bounce and settle on the floor of the
@@ -145,6 +116,8 @@ export function StickerPile({
         e.el.style.transform = t;
       };
 
+      let wake = () => {};
+
       const spawn = (e: Entry) => {
         e.spawned = true;
         World.add(world, e.body);
@@ -153,6 +126,7 @@ export function StickerPile({
           e.el.style.pointerEvents = "auto";
         }
         place(e);
+        wake();
       };
 
       const timers: number[] = [];
@@ -221,6 +195,7 @@ export function StickerPile({
           const b = e.body;
           b.sleepThreshold = Infinity; // a held sticker must never doze off mid-drag
           Sleeping.set(b, false);
+          wake();
           const dx = p.x - b.position.x;
           const dy = p.y - b.position.y;
           const cos = Math.cos(-b.angle);
@@ -248,6 +223,7 @@ export function StickerPile({
           g.c.pointA.x = Math.min(Math.max(p.x, L + g.hw * 0.6), W - g.hw * 0.6);
           g.c.pointA.y = Math.min(p.y, H - 6);
           if (g.c.bodyB) Sleeping.set(g.c.bodyB, false);
+          wake();
         };
         const up = (ev: PointerEvent) => {
           const pass = passes.get(ev.pointerId);
@@ -282,42 +258,65 @@ export function StickerPile({
       let raf = 0;
       let last = performance.now();
       let visible = true;
-      const io = new IntersectionObserver(([en]) => (visible = en.isIntersecting));
-      io.observe(box);
 
       // Fixed 60 Hz steps, however slow the frame: a laggy machine gets a choppier fall, never a slow-motion one.
       const STEP = 1000 / 60;
       let acc = 0;
+      const isResting = () => grabs.size === 0 && entries.every((e) => !e.spawned || e.body.isSleeping);
+      const stop = () => {
+        if (raf) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+        }
+      };
       const loop = (now: number) => {
+        raf = 0;
         const dt = Math.min(120, now - last);
         last = now;
-        // Once every sticker has come to rest and nobody is holding one, there is nothing to simulate.
-        const resting = grabs.size === 0 && entries.every((e) => !e.spawned || e.body.isSleeping);
-        if (visible && !document.hidden && !resting) {
-          acc += dt;
-          let steps = 0;
-          while (acc >= STEP && steps < 6) {
-            Engine.update(engine, STEP);
-            acc -= STEP;
-            steps++;
+        if (!visible || document.hidden || isResting()) {
+          acc = 0;
+          return;
+        }
+        acc += dt;
+        let steps = 0;
+        while (acc >= STEP && steps < 6) {
+          Engine.update(engine, STEP);
+          acc -= STEP;
+          steps++;
+        }
+        if (steps === 6) acc = 0;
+        for (const e of entries) {
+          if (!e.spawned) continue;
+          // Tunnelling guard: a hard fling must never punch through the floor.
+          const v = e.body.velocity;
+          const sp = Math.hypot(v.x, v.y);
+          if (sp > 38) Body.setVelocity(e.body, { x: (v.x / sp) * 38, y: (v.y / sp) * 38 });
+          // Gentle self-righting so lettered stickers come to rest readable, not upside-down. Skipped while held.
+          if (!e.item.round && !e.body.isSleeping && !heldBodies.has(e.body)) {
+            Body.setAngularVelocity(e.body, e.body.angularVelocity - Math.sin(e.body.angle) * 0.0035);
           }
-          if (steps === 6) acc = 0;
-          for (const e of entries) {
-            if (!e.spawned) continue;
-            // Tunnelling guard: a hard fling must never punch through the floor.
-            const v = e.body.velocity;
-            const sp = Math.hypot(v.x, v.y);
-            if (sp > 38) Body.setVelocity(e.body, { x: (v.x / sp) * 38, y: (v.y / sp) * 38 });
-            // Gentle self-righting so lettered stickers come to rest readable, not upside-down. Skipped while held.
-            if (!e.item.round && !e.body.isSleeping && !heldBodies.has(e.body)) {
-              Body.setAngularVelocity(e.body, e.body.angularVelocity - Math.sin(e.body.angle) * 0.0035);
-            }
-            place(e);
-          }
-        } else acc = 0;
+          place(e);
+        }
+        if (visible && !document.hidden && !isResting()) {
+          raf = requestAnimationFrame(loop);
+        }
+      };
+      wake = () => {
+        if (reduced || !visible || document.hidden || raf || isResting()) return;
+        last = performance.now();
         raf = requestAnimationFrame(loop);
       };
-      if (!reduced) raf = requestAnimationFrame(loop);
+      const io = new IntersectionObserver(([en]) => {
+        visible = en.isIntersecting;
+        if (visible) wake();
+        else stop();
+      });
+      io.observe(box);
+      const onVisibility = () => {
+        if (document.hidden) stop();
+        else wake();
+      };
+      document.addEventListener("visibilitychange", onVisibility);
 
       const ro = new ResizeObserver(() => {
         const nw = box.clientWidth;
@@ -339,6 +338,7 @@ export function StickerPile({
           Body.setPosition(e.body, { x: Math.min(Math.max(x, L + hw), W - hw), y: Math.min(y, H - 10) });
           Sleeping.set(e.body, false);
         }
+        wake();
       };
       ro.observe(box);
       const avoidEl = avoidSelector ? document.querySelector(avoidSelector) : null;
@@ -346,7 +346,8 @@ export function StickerPile({
       if (avoidEl) avoidRo.observe(avoidEl);
 
       teardown = () => {
-        cancelAnimationFrame(raf);
+        stop();
+        document.removeEventListener("visibilitychange", onVisibility);
         timers.forEach(clearTimeout);
         cleanups.forEach((fn) => fn());
         io.disconnect();

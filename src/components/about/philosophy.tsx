@@ -1,5 +1,3 @@
-"use client";
-
 import { MaskLine, Reveal } from "@/components/home/motion-primitives";
 import { Badge, Pin, Scribble, Sticker, Tape } from "@/components/home/scrap";
 import { StickerArt, type ArtId } from "@/components/home/sticker-art";

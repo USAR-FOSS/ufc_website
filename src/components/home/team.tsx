@@ -1,12 +1,11 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import Image from "next/image";
 import { TEAM, LINKS, type Member } from "./data";
 import { MaskLine, Reveal } from "./motion-primitives";
 import { Badge, Pin, Polaroid, PostIt, Scribble, Sticker, Tape } from "./scrap";
 import { Ransom } from "./ransom";
-import { ChalkBackdrop } from "./team-chalk";
 
 const PIN_TONES = ["#ff6b5e", "#ffe36e", "#2ee58f", "#c7b3ff", "#9bd7ff", "#ffb3cf"];
 const TILT = [-3, 2.2, -1.6, 3, -2.4, 1.4, -3.2, 2.6, -1.2, 3.2, -2, 1.8];
@@ -70,26 +69,29 @@ function MemberCard({ m, i }: { m: Member; i: number }) {
   );
 }
 
-export function Team() {
+export function Team({ children }: { children?: ReactNode }) {
   const board = useRef<HTMLDivElement>(null);
   const paths = useRef<(SVGPathElement | null)[]>([]);
 
-  // Red string, redrawn every frame so it follows cards as they're dragged, hovered or swayed.
+  // Red string, redrawn only while cards are entering, hovered, dragged, settling, or resized.
   useEffect(() => {
     const el = board.current;
     if (!el) return;
+    const pinNodes = Array.from(el.querySelectorAll<HTMLElement>("[data-pin]"));
     let raf = 0;
-    // Only touch the SVG when a string really moved. Rewriting an unchanged path still makes the browser repaint it, and these
-    // strings span the whole wall, so doing that sixty times a second was the single most expensive thing on the page.
-    // Positions snap to a quarter pixel, far below anything the eye can see, so a card's gentle sway doesn't count as movement.
+    let visible = false;
+    let dragging = false;
+    let activeUntil = 0;
+    // Only touch the SVG when a string really moved. Rewriting an unchanged path still makes the browser repaint it.
     const snap = (n: number) => Math.round(n * 4) / 4;
     const last: string[] = [];
     const draw = () => {
       const br = el.getBoundingClientRect();
-      const pts = Array.from(el.querySelectorAll<HTMLElement>("[data-pin]")).map((p) => {
+      const pts = pinNodes.map((p) => {
         const r = p.getBoundingClientRect();
         return { x: snap(r.left + r.width / 2 - br.left), y: snap(r.top + r.height / 2 - br.top) };
       });
+      let moved = false;
       STRINGS.forEach(([a, b], i) => {
         const A = pts[a];
         const B = pts[b];
@@ -98,32 +100,82 @@ export function Team() {
         const d = `M${A.x} ${A.y} Q${snap((A.x + B.x) / 2)} ${snap((A.y + B.y) / 2 + Math.min(70, dist * 0.14))} ${B.x} ${B.y}`;
         if (last[i] === d) return;
         last[i] = d;
+        moved = true;
         paths.current[i]?.setAttribute("d", d); // shadow
         paths.current[i + STRINGS.length]?.setAttribute("d", d); // string
       });
+      return moved;
     };
-    const loop = () => {
-      draw();
-      raf = requestAnimationFrame(loop);
-    };
-    // Only redraw while the board is on screen; off screen there is no loop at all.
-    const io = new IntersectionObserver(([e]) => {
-      if (e.isIntersecting && !raf) raf = requestAnimationFrame(loop);
-      else if (!e.isIntersecting) {
+    const stop = () => {
+      if (raf) {
         cancelAnimationFrame(raf);
         raf = 0;
       }
+    };
+    const loop = (now: number) => {
+      raf = 0;
+      if (!visible || document.hidden) return;
+      const moved = draw();
+      if (dragging || moved || now < activeUntil) {
+        raf = requestAnimationFrame(loop);
+      }
+    };
+    const kick = (settleMs = 800) => {
+      activeUntil = Math.max(activeUntil, performance.now() + settleMs);
+      if (!visible || document.hidden || raf) return;
+      raf = requestAnimationFrame(loop);
+    };
+    const io = new IntersectionObserver(([e]) => {
+      visible = e.isIntersecting;
+      if (visible) kick(1100);
+      else stop();
     });
     io.observe(el);
+    const ro = new ResizeObserver(() => kick(300));
+    ro.observe(el);
+    const onPointerDown = (ev: PointerEvent) => {
+      if ((ev.target as HTMLElement | null)?.closest?.("[data-sticker]")) {
+        dragging = true;
+        kick(450);
+      }
+    };
+    const onPointerUp = () => {
+      if (dragging) {
+        dragging = false;
+        kick(900);
+      }
+    };
+    const onPointerOverOut = (ev: PointerEvent) => {
+      if ((ev.target as HTMLElement | null)?.closest?.("[data-sticker]")) {
+        kick(450);
+      }
+    };
+    const onVisibility = () => {
+      if (document.hidden) stop();
+      else if (visible) kick(300);
+    };
+    el.addEventListener("pointerdown", onPointerDown);
+    el.addEventListener("pointerover", onPointerOverOut);
+    el.addEventListener("pointerout", onPointerOverOut);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      cancelAnimationFrame(raf);
+      stop();
       io.disconnect();
+      ro.disconnect();
+      el.removeEventListener("pointerdown", onPointerDown);
+      el.removeEventListener("pointerover", onPointerOverOut);
+      el.removeEventListener("pointerout", onPointerOverOut);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, []);
 
   return (
     <section id="team" className="relative bg-[var(--ink)] pb-28 pt-28 sm:pb-40 sm:pt-40">
-      <ChalkBackdrop />
+      {children}
       <div className="relative mx-auto max-w-7xl px-5 sm:px-8">
         <div className="mb-14 grid items-end gap-8 lg:mb-20 lg:grid-cols-12">
           <div className="lg:col-span-8">
