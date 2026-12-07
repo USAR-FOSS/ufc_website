@@ -237,3 +237,31 @@ test("a lock nobody gives back ends as busy, not as a second renewal", async () 
   assert.deepEqual(renewals, []);
   assert.equal(await needsSignIn("contended"), false);
 });
+
+test("a Redis lock error fails fast as retry without waiting or polling the database", async (t) => {
+  silence(t);
+  const stale = runOut("lock-error");
+  let waits = 0;
+  let loads = 0;
+
+  const service = createTokenService({
+    now: () => NOW,
+    load: async () => {
+      loads++;
+      return stale;
+    },
+    saveRenewed: async () => true,
+    renew: async () => ({ kind: "ok", accessToken: "gho_unused", refreshToken: null, expiresInSeconds: 3600 }),
+    lock: async () => {
+      throw new Error("Redis connection failed");
+    },
+    wait: async () => {
+      waits++;
+    },
+  });
+
+  assert.deepEqual(await service.usable(stale), { token: null, reason: "retry" });
+  assert.equal(waits, 0);
+  assert.equal(loads, 0);
+  assert.equal(await needsSignIn("lock-error"), false);
+});
