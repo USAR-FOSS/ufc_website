@@ -6,6 +6,7 @@ import { Bazaar } from "@/components/home/bazaar";
 import { BigTent } from "@/components/home/big-tent";
 import { GitLog } from "@/components/home/git-log";
 import { Team } from "@/components/home/team";
+import { ChalkBackdrop } from "@/components/home/team-chalk";
 import { Workshop } from "@/components/home/workshop";
 import { Zoo } from "@/components/home/zoo";
 import { Join } from "@/components/home/join";
@@ -21,7 +22,9 @@ export default function Page() {
         <Bazaar />
         <BigTent />
         <GitLog />
-        <Team />
+        <Team>
+          <ChalkBackdrop />
+        </Team>
         <Workshop />
         <Zoo />
         <Join />
