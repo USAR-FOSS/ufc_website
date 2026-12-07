@@ -131,6 +131,14 @@ export function Team({ children }: { children?: ReactNode }) {
       else stop();
     });
     io.observe(el);
+    const pinIo = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        kick(950);
+        pinIo.unobserve(entry.target);
+      }
+    });
+    pinNodes.forEach((pin) => pinIo.observe(pin));
     const ro = new ResizeObserver(() => kick(300));
     ro.observe(el);
     const onPointerDown = (ev: PointerEvent) => {
@@ -163,6 +171,7 @@ export function Team({ children }: { children?: ReactNode }) {
     return () => {
       stop();
       io.disconnect();
+      pinIo.disconnect();
       ro.disconnect();
       el.removeEventListener("pointerdown", onPointerDown);
       el.removeEventListener("pointerover", onPointerOverOut);
