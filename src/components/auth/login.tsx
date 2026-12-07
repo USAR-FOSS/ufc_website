@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { ArrowUpRight, Check } from "lucide-react";
 import { MaskLine, Reveal } from "@/components/home/motion-primitives";
 import { Badge, Barcode, Mark, Pin, Sticker, Tape } from "@/components/home/scrap";
@@ -8,6 +9,7 @@ import { Logo } from "@/components/home/logo";
 import { StickerArt } from "@/components/home/sticker-art";
 import { GithubIcon } from "@/components/ui/social-icons";
 import { useAuth } from "@/features/auth/auth-provider";
+import { parseLoginQuery } from "@/features/auth/login-query";
 import { ArrowLink } from "@/components/home/arrow-link";
 
 const PERKS = [
@@ -17,32 +19,7 @@ const PERKS = [
   { t: "The member list", b: "Find the rest of the club and see what they're building." },
 ];
 
-function Pass({ githubStep = false, hint }: { githubStep?: boolean; hint?: string }) {
-  const { loginWithGitHub } = useAuth();
-  const [redirecting, setRedirecting] = useState(githubStep);
-  const [failed, setFailed] = useState(false);
-
-  const go = async (options?: { github?: boolean; hint?: string }) => {
-    setRedirecting(true);
-    setFailed(false);
-    try {
-      await loginWithGitHub(options);
-    } catch {
-      setRedirecting(false);
-      setFailed(true);
-    }
-  };
-
-  // The second step of a shared sign in: this site needs GitHub's connection for the member's stats, so it goes to GitHub straight away.
-  // GitHub does not ask again for someone who has already allowed the app.
-  const started = useRef(false);
-  useEffect(() => {
-    if (!githubStep || started.current) return;
-    started.current = true;
-    void go({ github: true, ...(hint ? { hint } : {}) });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [githubStep, hint]);
-
+function PassCard({ redirecting, failed, onSignIn }: { redirecting: boolean; failed: boolean; onSignIn?: () => void }) {
   return (
     <div className="relative mx-auto w-full max-w-md">
       {/* the lanyard */}
@@ -91,8 +68,8 @@ function Pass({ githubStep = false, hint }: { githubStep?: boolean; hint?: strin
 
           <button
             type="button"
-            onClick={() => void go()}
-            disabled={redirecting}
+            onClick={onSignIn}
+            disabled={redirecting || !onSignIn}
             className="btn btn-ink mt-6 w-full justify-between disabled:cursor-wait disabled:opacity-70"
           >
             <span className="flex items-center gap-3">
@@ -133,8 +110,56 @@ function Pass({ githubStep = false, hint }: { githubStep?: boolean; hint?: strin
   );
 }
 
+function Pass() {
+  const searchParams = useSearchParams();
+  const { githubStep, hint } = parseLoginQuery(searchParams);
+  const { loginWithGitHub } = useAuth();
+  const [redirecting, setRedirecting] = useState(githubStep);
+  const [failed, setFailed] = useState(false);
+
+  const go = async (options?: { github?: boolean; hint?: string }) => {
+    setRedirecting(true);
+    setFailed(false);
+    try {
+      await loginWithGitHub(options);
+    } catch {
+      setRedirecting(false);
+      setFailed(true);
+    }
+  };
+
+  // The second step of a shared sign in: this site needs GitHub's connection for the member's stats, so it goes to GitHub straight away.
+  // GitHub does not ask again for someone who has already allowed the app.
+  const started = useRef(false);
+  useEffect(() => {
+    if (!githubStep || started.current) return;
+    started.current = true;
+    void go({ github: true, ...(hint ? { hint } : {}) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [githubStep, hint]);
+
+  return <PassCard redirecting={redirecting} failed={failed} onSignIn={() => void go()} />;
+}
+
 /** `reauth` is set when the site signed someone out because their GitHub connection ran out (GitHub only keeps these for 8 hours). */
-export function Login({ reauth = false, githubStep = false, hint }: { reauth?: boolean; githubStep?: boolean; hint?: string }) {
+function ReauthNotice() {
+  const searchParams = useSearchParams();
+  const { reauth } = parseLoginQuery(searchParams);
+  if (!reauth) return null;
+
+  return (
+    <Reveal delay={0.15}>
+      <p
+        role="status"
+        className="mt-6 max-w-xl rounded-lg border-2 border-[var(--ink)] bg-[var(--cream)] px-4 py-3 text-[0.98rem] font-semibold leading-snug"
+      >
+        Your GitHub connection ran out, so your stats had stopped updating. Sign in once more and it will keep itself fresh from here.
+      </p>
+    </Reveal>
+  );
+}
+
+export function Login() {
   return (
     <section className="pat-dots relative flex min-h-[100svh] items-center overflow-hidden bg-[var(--butter)] text-[var(--ink)]">
       <div className="mx-auto grid w-full max-w-7xl items-center gap-12 px-5 pb-20 pt-32 sm:px-8 lg:grid-cols-12 lg:gap-12 lg:pb-24 lg:pt-36">
@@ -155,17 +180,9 @@ export function Login({ reauth = false, githubStep = false, hint }: { reauth?: b
             </p>
           </Reveal>
 
-          {reauth && (
-            <Reveal delay={0.15}>
-              <p
-                role="status"
-                className="mt-6 max-w-xl rounded-lg border-2 border-[var(--ink)] bg-[var(--cream)] px-4 py-3 text-[0.98rem] font-semibold leading-snug"
-              >
-                Your GitHub connection ran out, so your stats had stopped updating. Sign in once more and it will keep itself fresh from
-                here.
-              </p>
-            </Reveal>
-          )}
+          <Suspense fallback={null}>
+            <ReauthNotice />
+          </Suspense>
 
           <ul className="mt-10 grid max-w-2xl gap-x-6 gap-y-5 sm:grid-cols-2">
             {PERKS.map((p, i) => (
@@ -190,7 +207,9 @@ export function Login({ reauth = false, githubStep = false, hint }: { reauth?: b
 
         <div className="order-first lg:order-none lg:col-span-5">
           <div className="relative pt-20 lg:pt-24">
-            <Pass githubStep={githubStep} {...(hint ? { hint } : {})} />
+            <Suspense fallback={<PassCard redirecting={false} failed={false} />}>
+              <Pass />
+            </Suspense>
           </div>
         </div>
       </div>
