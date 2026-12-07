@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Check } from "lucide-react";
 import { MaskLine, Reveal } from "@/components/home/motion-primitives";
+import { MotionMax } from "@/components/motion-max";
 import { Badge, Barcode, Mark, Pin, Sticker, Tape } from "@/components/home/scrap";
 import { Logo } from "@/components/home/logo";
 import { StickerArt } from "@/components/home/sticker-art";
@@ -136,70 +137,74 @@ function Pass({ githubStep = false, hint }: { githubStep?: boolean; hint?: strin
 /** `reauth` is set when the site signed someone out because their GitHub connection ran out (GitHub only keeps these for 8 hours). */
 export function Login({ reauth = false, githubStep = false, hint }: { reauth?: boolean; githubStep?: boolean; hint?: string }) {
   return (
-    <section className="pat-dots relative flex min-h-[100svh] items-center overflow-hidden bg-[var(--butter)] text-[var(--ink)]">
-      <div className="mx-auto grid w-full max-w-7xl items-center gap-12 px-5 pb-20 pt-32 sm:px-8 lg:grid-cols-12 lg:gap-12 lg:pb-24 lg:pt-36">
-        <div className="lg:col-span-7">
-          <Reveal>
-            <p className="eyebrow mb-8 inline-block bg-[var(--cream)] px-2 py-1 text-[var(--signal-deep)]">§ sign in · members</p>
-          </Reveal>
-          <h1 className="text-[clamp(2.8rem,7.4vw,7rem)] leading-[0.95]">
-            <MaskLine>Welcome</MaskLine>
-            <MaskLine delay={0.1}>
-              <span className="serif underline decoration-[var(--signal)] decoration-[0.07em] underline-offset-[0.1em]">back, friend.</span>
-            </MaskLine>
-          </h1>
-          <Reveal delay={0.1}>
-            <p className="mt-8 max-w-xl text-[1.18rem] leading-[1.65] text-[var(--ink)]/80">
-              Sign in with GitHub to see <Mark tone="var(--cream)">your dashboard</Mark>, the club leaderboard and what everyone is
-              building. No new password, no sign-up form.
-            </p>
-          </Reveal>
-
-          {reauth && (
-            <Reveal delay={0.15}>
-              <p
-                role="status"
-                className="mt-6 max-w-xl rounded-lg border-2 border-[var(--ink)] bg-[var(--cream)] px-4 py-3 text-[0.98rem] font-semibold leading-snug"
-              >
-                Your GitHub connection ran out, so your stats had stopped updating. Sign in once more and it will keep itself fresh from
-                here.
+    <MotionMax>
+      <section className="pat-dots relative flex min-h-[100svh] items-center overflow-hidden bg-[var(--butter)] text-[var(--ink)]">
+        <div className="mx-auto grid w-full max-w-7xl items-center gap-12 px-5 pb-20 pt-32 sm:px-8 lg:grid-cols-12 lg:gap-12 lg:pb-24 lg:pt-36">
+          <div className="lg:col-span-7">
+            <Reveal>
+              <p className="eyebrow mb-8 inline-block bg-[var(--cream)] px-2 py-1 text-[var(--signal-deep)]">§ sign in · members</p>
+            </Reveal>
+            <h1 className="text-[clamp(2.8rem,7.4vw,7rem)] leading-[0.95]">
+              <MaskLine>Welcome</MaskLine>
+              <MaskLine delay={0.1}>
+                <span className="serif underline decoration-[var(--signal)] decoration-[0.07em] underline-offset-[0.1em]">
+                  back, friend.
+                </span>
+              </MaskLine>
+            </h1>
+            <Reveal delay={0.1}>
+              <p className="mt-8 max-w-xl text-[1.18rem] leading-[1.65] text-[var(--ink)]/80">
+                Sign in with GitHub to see <Mark tone="var(--cream)">your dashboard</Mark>, the club leaderboard and what everyone is
+                building. No new password, no sign-up form.
               </p>
             </Reveal>
-          )}
 
-          <ul className="mt-10 grid max-w-2xl gap-x-6 gap-y-5 sm:grid-cols-2">
-            {PERKS.map((p, i) => (
-              <li key={p.t}>
-                <Pin r={[-1.2, 1, 1.2, -1][i]} drag={false} delay={0.15 + i * 0.07}>
-                  <div className="paper relative h-full px-5 pb-5 pt-7">
-                    <Tape tone={(["pink", "sky", "butter", "signal"] as const)[i]} className="-top-3 left-6 !w-14" rotate={-4} />
-                    <p className="text-[1.15rem] font-extrabold leading-tight tracking-[-0.02em]">{p.t}</p>
-                    <p className="mt-1.5 text-[0.95rem] leading-[1.55] text-[var(--ink)]/70">{p.b}</p>
-                  </div>
-                </Pin>
-              </li>
-            ))}
-          </ul>
+            {reauth && (
+              <Reveal delay={0.15}>
+                <p
+                  role="status"
+                  className="mt-6 max-w-xl rounded-lg border-2 border-[var(--ink)] bg-[var(--cream)] px-4 py-3 text-[0.98rem] font-semibold leading-snug"
+                >
+                  Your GitHub connection ran out, so your stats had stopped updating. Sign in once more and it will keep itself fresh from
+                  here.
+                </p>
+              </Reveal>
+            )}
 
-          <div className="mt-10 flex flex-wrap items-center gap-x-5 gap-y-4">
-            <ArrowLink href="/" className="btn btn-sm btn-paper" size={13}>
-              Back to the site
-            </ArrowLink>
+            <ul className="mt-10 grid max-w-2xl gap-x-6 gap-y-5 sm:grid-cols-2">
+              {PERKS.map((p, i) => (
+                <li key={p.t}>
+                  <Pin r={[-1.2, 1, 1.2, -1][i]} drag={false} delay={0.15 + i * 0.07}>
+                    <div className="paper relative h-full px-5 pb-5 pt-7">
+                      <Tape tone={(["pink", "sky", "butter", "signal"] as const)[i]} className="-top-3 left-6 !w-14" rotate={-4} />
+                      <p className="text-[1.15rem] font-extrabold leading-tight tracking-[-0.02em]">{p.t}</p>
+                      <p className="mt-1.5 text-[0.95rem] leading-[1.55] text-[var(--ink)]/70">{p.b}</p>
+                    </div>
+                  </Pin>
+                </li>
+              ))}
+            </ul>
+
+            <div className="mt-10 flex flex-wrap items-center gap-x-5 gap-y-4">
+              <ArrowLink href="/" className="btn btn-sm btn-paper" size={13}>
+                Back to the site
+              </ArrowLink>
+            </div>
+          </div>
+
+          <div className="order-first lg:order-none lg:col-span-5">
+            <div className="relative pt-20 lg:pt-24">
+              <Pass githubStep={githubStep} {...(hint ? { hint } : {})} />
+            </div>
           </div>
         </div>
 
-        <div className="order-first lg:order-none lg:col-span-5">
-          <div className="relative pt-20 lg:pt-24">
-            <Pass githubStep={githubStep} {...(hint ? { hint } : {})} />
-          </div>
-        </div>
-      </div>
-
-      <Pin r={-8} delay={0.3} className="absolute bottom-10 left-[44%] hidden lg:block" hint="drag me">
-        <Badge tone="signal" className="!text-base">
-          no experience needed
-        </Badge>
-      </Pin>
-    </section>
+        <Pin r={-8} delay={0.3} className="absolute bottom-10 left-[44%] hidden lg:block" hint="drag me">
+          <Badge tone="signal" className="!text-base">
+            no experience needed
+          </Badge>
+        </Pin>
+      </section>
+    </MotionMax>
   );
 }

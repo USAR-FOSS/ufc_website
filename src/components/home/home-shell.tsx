@@ -6,7 +6,7 @@ import { MotionMax } from "@/components/motion-max";
 import { SiteNav } from "./site-nav";
 import "./home.css";
 
-const DRAG_ROUTES = new Set(["/", "/about", "/achievements"]);
+const DRAG_ROUTES = new Set(["/", "/about", "/achievements", "/events", "/foss-forge-2", "/support-us"]);
 
 /** Client frame for the landing page: smooth scrolling, the navigation, and pausing what nobody can see. */
 export function HomeShell({ children }: { children: ReactNode }) {
