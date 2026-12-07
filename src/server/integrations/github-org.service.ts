@@ -1,5 +1,6 @@
 import "server-only";
 import { Octokit } from "@octokit/rest";
+import { createTimedGitHubFetch } from "./github.service";
 
 export interface OrgMemberStats {
   login: string;
@@ -34,8 +35,11 @@ export class OrgGitHubService {
   private octokit: Octokit;
   private org: string;
 
-  constructor(token: string, org: string) {
-    this.octokit = new Octokit({ auth: token });
+  constructor(token: string, org: string, options: { timeoutMs?: number } = {}) {
+    this.octokit = new Octokit({
+      auth: token,
+      request: { fetch: createTimedGitHubFetch(options.timeoutMs) },
+    });
     this.org = org;
   }
 
