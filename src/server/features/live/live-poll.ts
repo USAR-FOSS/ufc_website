@@ -1,7 +1,8 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import { invalidateCache } from "@/server/cache/cache";
-import { PollState, claimPoll } from "@/server/features/live/poll-state";
+import { getStateRedis } from "@/server/cache/redis";
+import { PollState, WATCHING_SECONDS, claimPoll } from "@/server/features/live/poll-state";
 import { prisma, prismaRead } from "@/server/db/prisma";
 import { syncGitHubUser } from "@/server/features/github/github-sync.service";
 import { createGitHubService } from "@/server/integrations/github.service";
@@ -11,9 +12,9 @@ import { markNeedsSignIn, membersNeedingSignIn } from "@/server/auth/reauth";
 import { SERVICE_ACTIVITY_TYPES } from "@/server/features/activity/retention";
 
 /**
- * The live poll. It runs about once a minute, looks at every active member, and does the cheapest possible check for each one: has anything
+ * The live poll. It runs on the QStash schedule, looks at every active member, and does the cheapest possible check for each one: has anything
  * changed on GitHub or LeetCode since we last stored it? If not, it does nothing at all (no sync, no database write, no cache clearing).
- * If something has, it updates that member and clears the caches, and the dashboards that are open pick the change up live.
+ * If something has, it updates that member and clears the caches, and the dashboards that are open pick up the change on their next version check.
  *
  * What counts as "changed", and why it is cheap:
  *  - GitHub: one small GraphQL request returns the three totals we store (contributions, pull requests, issues) and they are compared with the
@@ -225,13 +226,10 @@ const tally = (outcomes: Outcome[]) => ({
 interface PollOptions {
   budgetMs?: number;
   onlyUserIds?: string[];
-  /** Members known to have the dashboard open on this very server, treated as hot even if Redis has not heard about them yet. */
-  watching?: string[];
 }
 
 /**
- * A poll that first checks nobody else has just run one. Both QStash (on its schedule) and a server with a dashboard open start polls, so
- * this keeps them from doubling up. Returns null when it stood aside.
+ * A poll that first checks nobody else has just run one. Overlapping scheduled deliveries share the same gate. Returns null when it stood aside.
  */
 export async function runGatedLivePoll(options: PollOptions = {}) {
   if (!(await claimPoll(40))) return null;
@@ -256,8 +254,10 @@ async function poll(state: PollState, options: PollOptions) {
   // sign in, but a member in this state is not looking at the site, so it can wait too.)
   const signInNeeded = await membersNeedingSignIn();
 
-  // Who could be polled at all, as bare ids. A thousand of these is a few kilobytes, and nothing yet needs a token or a stats row. (A replica
-  // is used when there is one: a moment old is fine here, and it keeps this off the database that takes the writes.)
+  // Without shared Redis, the roster must see the latest heartbeat written to the primary.
+  const databasePresence = !getStateRedis();
+  const rosterDb = databasePresence ? prisma : prismaRead;
+  const watchingSince = new Date(started - WATCHING_SECONDS * 1000);
   const rosterWhere: Prisma.UserWhereInput = {
     ...(options.onlyUserIds ? { id: { in: options.onlyUserIds } } : {}),
     ...(signInNeeded.size ? { id: { notIn: [...signInNeeded], ...(options.onlyUserIds ? { in: options.onlyUserIds } : {}) } } : {}),
@@ -265,9 +265,9 @@ async function poll(state: PollState, options: PollOptions) {
     OR: [{ githubTokenCiphertext: { not: null } }, { leetcodeUsername: { not: null } }],
   };
   const { rows: roster, truncated } = await collectPages((cursor, take) =>
-    prismaRead.user.findMany({
+    rosterDb.user.findMany({
       where: rosterWhere,
-      select: { id: true, liveActiveAt: true },
+      select: { id: true, liveActiveAt: true, lastActive: databasePresence },
       orderBy: { id: "asc" },
       take,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
@@ -288,17 +288,15 @@ async function poll(state: PollState, options: PollOptions) {
     state.fetch(["watching", "cold:due", "gh:checked"], ids),
   ]);
   const recentIds = new Set(recent.map((row) => row.userId));
-  const open = new Set(options.watching);
-  const isHot = (m: { id: string; liveActiveAt: Date | null }) =>
-    open.has(m.id) || !!state.get("watching", m.id) || (!!m.liveActiveAt && m.liveActiveAt >= hotSince) || recentIds.has(m.id);
-  const isDue = (m: { id: string; liveActiveAt: Date | null }) => isHot(m) || Number(state.get("cold:due", m.id) ?? 0) <= started;
-
-  const hot = roster.filter(isHot);
-  const dueRoster = roster.filter(isDue);
+  const hot = roster.filter((m) => {
+    const watching = databasePresence ? m.lastActive > watchingSince : state.has("watching", m.id);
+    return watching || (!!m.liveActiveAt && m.liveActiveAt >= hotSince) || recentIds.has(m.id);
+  });
+  const hotIds = new Set(hot.map((m) => m.id));
+  const dueRoster = roster.filter((m) => hotIds.has(m.id) || Number(state.get("cold:due", m.id) ?? 0) <= started);
   // The member who has gone longest without a check goes first, so a slow minute never starves the same people.
   dueRoster.sort((a, b) => Number(state.get("gh:checked", a.id) ?? 0) - Number(state.get("gh:checked", b.id) ?? 0));
   const dueIds = dueRoster.map((m) => m.id);
-  const hotIds = new Set(hot.map((m) => m.id));
 
   // Only now the full rows (with tokens and stats), and only for those who are due: on a quiet minute that is a handful out of everyone.
   const [rows] = await Promise.all([

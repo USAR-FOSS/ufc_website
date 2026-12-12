@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Activity, Calendar, Code2, GitCommit, GitPullRequest, type LucideIcon } from "lucide-react";
-import { useApi, useVersionStream } from "@/components/dashboard/use-api";
+import { useApi } from "@/components/dashboard/use-api";
 import { Avatar, Empty, ErrorPanel, PageHeader, Pager, pageRange } from "@/components/dashboard/ui";
 import { TONE_BG, type Tone } from "@/data/tones";
 import { SkeletonRows, SkeletonShell } from "@/components/dashboard/skeleton";
@@ -34,16 +34,13 @@ type FeedResponse = { activities?: ActivityItem[]; total?: number };
 
 export default function ActivityPage() {
   const [page, setPage] = useState(1);
-  const { data, error, loading, reload, refresh } = useApi<FeedResponse>(
+  const { data, error, loading, reload } = useApi<FeedResponse>(
     `/api/dashboard/global-activities?limit=${PER_PAGE}&offset=${(page - 1) * PER_PAGE}`,
-    { timeoutMs: 30_000, errorMessage: "We couldn't load the activity feed just now." },
+    { namespace: "activity-feed", timeoutMs: 30_000, errorMessage: "We couldn't load the activity feed just now." },
   );
   const items = data?.activities ?? [];
   const total = data?.total ?? 0;
   const pages = Math.ceil(total / PER_PAGE);
-
-  // The server tells us when this changes; refresh quietly, without a loading flash.
-  useVersionStream("activity-feed", refresh);
 
   return (
     <div className="space-y-10">

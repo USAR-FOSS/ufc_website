@@ -5,7 +5,7 @@ import { Calendar, Check, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/features/auth/auth-provider";
 import { Pin, Tape } from "@/components/home/scrap";
-import { useApi, useVersionStream } from "@/components/dashboard/use-api";
+import { useApi, useDashboardRequest } from "@/components/dashboard/use-api";
 import { Empty, ErrorPanel, Field, isAdmin, Modal, PageHeader, useToast } from "@/components/dashboard/ui";
 import { EventDetailsView } from "@/components/dashboard/event-details";
 import type { EventDetails } from "@/types/events";
@@ -33,6 +33,7 @@ const waited = (iso: string) => {
 
 export default function AdminPage() {
   const { user } = useAuth();
+  const request = useDashboardRequest();
   const router = useRouter();
   const admin = !!user && isAdmin(user.role);
   const [processingId, setProcessingId] = useState<string | null>(null);
@@ -43,10 +44,10 @@ export default function AdminPage() {
   const { data, error, loading, reload, refresh } = useApi<{ events?: PendingEvent[] }>(
     admin ? "/api/dashboard/admin/pending-events" : null,
     {
+      namespace: "events",
       errorMessage: "We couldn't load the review queue just now.",
     },
   );
-  useVersionStream("events", refresh); // a new proposal shows up in the queue as it arrives
   const events = data?.events ?? [];
 
   useEffect(() => {
@@ -57,7 +58,7 @@ export default function AdminPage() {
   const decide = async (event: PendingEvent, action: "approve" | "reject") => {
     setProcessingId(event.id);
     try {
-      const res = await fetch(`/api/dashboard/events/${event.id}/${action}`, {
+      const res = await request(`/api/dashboard/events/${event.id}/${action}`, {
         method: "POST",
         headers: action === "reject" ? { "Content-Type": "application/json" } : undefined,
         body: action === "reject" ? JSON.stringify({ reason }) : undefined,

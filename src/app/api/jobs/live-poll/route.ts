@@ -1,6 +1,6 @@
 import { verifySignatureAppRouter } from "@upstash/qstash/nextjs";
 import { runGatedLivePoll } from "@/server/features/live/live-poll";
-import { siteIsIdle } from "@/server/features/live/poll-state";
+import { livePollSigningKeysConfigured, siteIsIdle } from "@/server/features/live/poll-state";
 
 export const runtime = "nodejs";
 /** A poll stops starting new work after 45 seconds, so a minute is enough to finish what it began. */
@@ -8,11 +8,7 @@ export const maxDuration = 60;
 
 /**
  * Called by QStash on its schedule. Checks every member who is due for new GitHub and LeetCode activity and updates only the ones that changed.
- * While somebody has their dashboard open, that server polls every minute by itself (see the dashboard stream), so QStash is the steady
- * background beat for the times nobody is looking. If a poll has just run, this one stands aside.
- *
- * When nobody has been on the site for a few hours it does nothing at all, and it does it before touching the database, so the database can
- * sleep through the night. The first person back starts polling again by themselves, and the daily jobs still run regardless.
+ * If nobody has visited recently, skip before touching Postgres. A returning viewer renews presence for the next run.
  */
 const handler = async () => {
   if (await siteIsIdle()) return Response.json({ success: true, skipped: "nobody has been on the site lately" });
@@ -28,8 +24,6 @@ const handler = async () => {
   }
 };
 
-const qstashSigningKeysConfigured = Boolean(process.env.QSTASH_CURRENT_SIGNING_KEY && process.env.QSTASH_NEXT_SIGNING_KEY);
-
-export const POST = qstashSigningKeysConfigured
+export const POST = livePollSigningKeysConfigured
   ? verifySignatureAppRouter(handler)
   : async () => Response.json({ error: "QStash signing keys are not configured" }, { status: 503 });

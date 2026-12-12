@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { LogOut, RefreshCw } from "lucide-react";
 import { useAuth } from "@/features/auth/auth-provider";
-import { useApi } from "@/components/dashboard/use-api";
+import { useApi, useDashboardRequest } from "@/components/dashboard/use-api";
 import { GithubIcon } from "@/components/ui/social-icons";
 import { Pin, Tape } from "@/components/home/scrap";
 import { Avatar, PageHeader, Panel } from "@/components/dashboard/ui";
@@ -33,6 +33,7 @@ const ago = (iso: string) => {
 /** Link or unlink a LeetCode account. We check it exists, and numbers are stored at once and then kept fresh in the background. */
 function LeetCodeCard() {
   const { refresh } = useAuth();
+  const request = useDashboardRequest();
   const link = useApi<LinkState>("/api/leetcode/link", { errorMessage: "We couldn't load your LeetCode link." });
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -42,7 +43,7 @@ function LeetCodeCard() {
     setBusy(true);
     setMessage(null);
     try {
-      const res = await fetch("/api/leetcode/link", {
+      const res = await request("/api/leetcode/link", {
         method,
         headers: body ? { "Content-Type": "application/json" } : undefined,
         body: body ? JSON.stringify(body) : undefined,
@@ -207,8 +208,7 @@ export default function SettingsPage() {
               </p>
               <p className="mt-4 flex items-start gap-3 text-[0.95rem] leading-relaxed text-[var(--ink)]/70">
                 <RefreshCw size={18} strokeWidth={2.4} className="mt-0.5 shrink-0" />
-                Your GitHub data is checked in the background every couple of minutes (every minute while your dashboard is open) and
-                updated the moment something changes, so there is nothing to press.
+                GitHub stats sync in the background. While this tab is visible, the dashboard checks for saved changes about once a minute.
               </p>
             </div>
           </Pin>

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, type ReactNode, useContext } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 import { SessionProvider, getProviders, signIn, signOut, useSession } from "next-auth/react";
 
 export interface AuthUser {
@@ -26,6 +26,7 @@ export interface LoginOptions {
 interface AuthContextValue {
   user: AuthUser | null;
   loginWithGitHub: (options?: LoginOptions) => Promise<void>;
+  loggingOut: boolean;
   logout: () => Promise<void>;
   /** Re-reads the signed in member from the server, for after something on their profile changed. */
   refresh: () => Promise<void>;
@@ -33,6 +34,7 @@ interface AuthContextValue {
 }
 
 function AuthStateProvider({ children }: { children: ReactNode }) {
+  const [loggingOut, setLoggingOut] = useState(false);
   const { data: session, status, update } = useSession();
   const user = session?.user
     ? {
@@ -58,12 +60,19 @@ function AuthStateProvider({ children }: { children: ReactNode }) {
         await signIn("github", { callbackUrl: "/dashboard" }, options?.hint ? { login: options.hint } : undefined);
       }
     },
+    loggingOut,
     logout: async () => {
       // Clears this site's session, then asks the shared service to end its session too (it just goes home when that is switched off).
-      await signOut({ redirect: false });
-      // A full page load on purpose: that route is not a page, it redirects out to the shared service.
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.assign("/api/auth/oidc-logout");
+      setLoggingOut(true);
+      try {
+        await signOut({ redirect: false });
+        // A full page load on purpose: that route is not a page, it redirects out to the shared service.
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+        window.location.assign("/api/auth/oidc-logout");
+      } catch (error) {
+        setLoggingOut(false);
+        throw error;
+      }
     },
     refresh: async () => {
       await update();

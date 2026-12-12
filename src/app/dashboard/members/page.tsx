@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { Calendar, MapPin, Search } from "lucide-react";
 import { GithubIcon } from "@/components/ui/social-icons";
 import { Pin, Tape } from "@/components/home/scrap";
-import { useApi, useVersionStream } from "@/components/dashboard/use-api";
+import { useApi } from "@/components/dashboard/use-api";
 import { Avatar, Empty, ErrorPanel, PageHeader, Pager, pageRange } from "@/components/dashboard/ui";
 import { TAPE_CYCLE } from "@/data/tones";
 import { SkeletonCards, SkeletonShell } from "@/components/dashboard/skeleton";
@@ -31,10 +31,10 @@ export default function MembersPage() {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   // Everyone is loaded once, and searching and turning pages happen here in the browser, so typing never asks the server anything.
-  const { data, error, loading, reload, refresh } = useApi<MembersResponse>("/api/dashboard/members?all=1", {
+  const { data, error, loading, reload } = useApi<MembersResponse>("/api/dashboard/members?all=1", {
+    namespace: "members",
     errorMessage: "We couldn't load the member list just now.",
   });
-  useVersionStream("members", refresh); // someone joined or changed their profile: pick it up quietly
 
   const all = useMemo(() => data?.members ?? [], [data]);
   const needle = search.trim().toLowerCase();
