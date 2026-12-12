@@ -1,7 +1,7 @@
 import { dashboardVersion } from "@/server/cache/cache";
 import type { NextRequest } from "next/server";
-import { getSession } from "@/server/auth/session";
-import { badRequest, json, withApiErrorHandling } from "@/server/http/api";
+import { getSession, requireSession } from "@/server/auth/session";
+import { badRequest, json, versionedJson, withApiErrorHandling } from "@/server/http/api";
 import { enforceRateLimit } from "@/server/security/rate-limit";
 import { VIEWS, listEvents, parseProposal, proposeEvent, type EventView } from "@/server/features/events/events.service";
 
@@ -16,16 +16,13 @@ export const GET = withApiErrorHandling(async (request: NextRequest) => {
   const limit = Math.min(Math.max(Number.parseInt(params.get("limit") ?? "", 10) || 20, 1), 50);
   const offset = Math.max(Number.parseInt(params.get("offset") ?? "", 10) || 0, 0);
 
-  return json({
-    success: true,
-    ...(await listEvents(session?.userId ?? null, { view, limit, offset, version: dashboardVersion(request) })),
-  });
+  const { version, ...page } = await listEvents(session?.userId ?? null, { view, limit, offset, version: dashboardVersion(request) });
+  return versionedJson({ success: true, ...page }, version);
 });
 
 /** Propose an event. Validated, limited to five a day, and queued for an admin (admins' own events are published at once). */
 export const POST = withApiErrorHandling(async (request: NextRequest) => {
-  const session = await getSession(request);
-  if (!session) return json({ error: "Unauthorized" }, { status: 401 });
+  const session = await requireSession(request);
 
   // A burst guard in front of the database, on top of the five a day: it also stops a script that keeps sending invalid proposals.
   await enforceRateLimit(`propose:${session.userId}`, 10, 60);

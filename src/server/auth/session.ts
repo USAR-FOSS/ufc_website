@@ -20,7 +20,6 @@ async function readSession(request: NextRequest): Promise<SessionRead> {
   });
 
   if (!token || typeof token.userId !== "string" || typeof token.role !== "string" || typeof token.githubUsername !== "string") {
-    if (expectedViewer !== null) throw unauthorized();
     return { session: null, reauth: false };
   }
 
@@ -31,7 +30,6 @@ async function readSession(request: NextRequest): Promise<SessionRead> {
   // Their GitHub connection has run out and could not be renewed, so the sign in cookie is no use any more: it is treated as signed out
   // until they sign in again (which takes them off the list).
   if (await needsSignIn(token.userId)) {
-    if (expectedViewer !== null) throw reauthRequired();
     return { session: null, reauth: true };
   }
 
@@ -45,6 +43,8 @@ async function readSession(request: NextRequest): Promise<SessionRead> {
 }
 
 export async function getSession(request: NextRequest): Promise<AuthSession | null> {
+  // Public events allow anonymous readers. An open dashboard must never silently switch to that view.
+  if (request.headers.has("X-Dashboard-Viewer")) return requireSession(request);
   return (await readSession(request)).session;
 }
 

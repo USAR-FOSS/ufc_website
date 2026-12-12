@@ -28,6 +28,13 @@ export const tooManyRequests = (message: string, retryAfterSeconds: number, deta
 
 export const json = <T>(body: T, init?: ResponseInit) => NextResponse.json(body, init);
 
+/** Keep the response body unchanged. The version belongs to the data read, never to a hint from the browser. */
+export function versionedJson<T>(value: T, version: string | null) {
+  const headers = new Headers({ "Cache-Control": "private, no-store" });
+  if (version !== null) headers.set("X-Dashboard-Version", version);
+  return json(value, { headers });
+}
+
 type RouteHandler<TArgs extends unknown[]> = (...args: TArgs) => Promise<NextResponse>;
 
 /** Converts known domain errors to consistent API responses at the HTTP boundary. */

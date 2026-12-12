@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { dashboardVersion, getOrSetCached } from "@/server/cache/cache";
 import { prisma } from "@/server/db/prisma";
 import { requireSession } from "@/server/auth/session";
-import { json, withApiErrorHandling } from "@/server/http/api";
+import { versionedJson, withApiErrorHandling } from "@/server/http/api";
 
 export const GET = withApiErrorHandling(async (request: NextRequest) => {
   await requireSession(request);
@@ -80,5 +80,5 @@ export const GET = withApiErrorHandling(async (request: NextRequest) => {
     };
   });
 
-  return json(payload);
+  return versionedJson(payload.value, payload.version);
 });

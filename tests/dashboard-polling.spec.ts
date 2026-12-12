@@ -3,11 +3,8 @@ import { signIn } from "./dashboard-session";
 
 const minute = 60_000;
 
-// fastForward fires all overdue timers at the destination time. Let SWR retire the
-// previous request before the next minute tick, as it does in a running tab.
 async function advanceMinute(page: Page) {
-  await page.clock.fastForward(5_000);
-  await page.clock.fastForward(minute - 5_000);
+  await page.clock.fastForward(minute);
 }
 
 async function visibility(page: Page, state: "hidden" | "visible") {
@@ -20,6 +17,7 @@ async function visibility(page: Page, state: "hidden" | "visible") {
 async function fixture(page: Page, linked = false) {
   const user = { id: "member", name: "First Member", role: "member", githubUsername: "member", leetcodeUsername: linked ? "member" : "" };
   const versions: Record<string, number> = { dashboard: 0, "activity-feed": 0, events: 0, members: 0, leaderboard: 0 };
+  const version = (name: string) => (versions[name] === undefined ? undefined : { "X-Dashboard-Version": String(versions[name]) });
   const state = { value: "101", synced: true, failStats: false, signedIn: true, user, versions };
   const counts = { versions: 0, presence: 0, stats: 0, activity: 0, github: 0, leetcode: 0, stream: 0 };
   await page.context().route(
@@ -43,17 +41,21 @@ async function fixture(page: Page, linked = false) {
         counts.stats++;
         if (state.failStats) return route.fulfill({ status: 503, json: {} });
         return route.fulfill({
+          headers: version("dashboard"),
           json: { stats: { totalCommits: { value: state.value, icon: "GitCommit" } }, lastSynced: state.synced ? "2026-01-01" : null },
         });
       case "/api/dashboard/activities":
         counts.activity++;
-        return route.fulfill({ json: { activities: [], total: 0 } });
+        return route.fulfill({
+          headers: version("activity-feed"),
+          json: { activities: [{ type: "commit", message: `Activity ${counts.activity}` }], total: 1 },
+        });
       case "/api/github/contributions":
         counts.github++;
-        return route.fulfill({ json: { contributions: [] } });
+        return route.fulfill({ headers: version("dashboard"), json: { contributions: [] } });
       case "/api/leetcode/submissions":
         counts.leetcode++;
-        return route.fulfill({ json: { submissions: [] } });
+        return route.fulfill({ headers: version("dashboard"), json: { submissions: [] } });
       case "/api/stream/dashboard":
         counts.stream++;
         return route.abort();
@@ -63,6 +65,94 @@ async function fixture(page: Page, linked = false) {
   });
   return { state, counts };
 }
+
+for (const path of ["/dashboard", "/dashboard/settings"]) {
+  test(`local sign-out from ${path} reaches the shared session even with a slow redirect`, async ({ page, context, baseURL }) => {
+    const { state } = await fixture(page);
+    await page.route("**/api/leetcode/link", (route) => route.fulfill({ json: { username: null } }));
+    await page.route("**/api/auth/signout", async (route) => {
+      state.signedIn = false;
+      await route.continue();
+    });
+    await page.route("**/api/auth/oidc-logout", async (route) => {
+      // Give the layout time to observe NextAuth clearing this tab's session.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      await route.continue();
+    });
+    await page.goto(path);
+    const buttons = page.getByRole("button", { name: "Sign out", exact: true });
+    await expect(buttons).toHaveCount(path === "/dashboard" ? 1 : 2);
+    const logout = page.waitForRequest("**/api/auth/oidc-logout");
+    await buttons.last().click();
+    await logout;
+    await expect(page).toHaveURL(
+      `${baseURL}/session/end?client_id=dashboard-test&post_logout_redirect_uri=${encodeURIComponent(baseURL + "/")}`,
+    );
+    expect((await context.cookies()).some((cookie) => cookie.name === "next-auth.session-token")).toBe(false);
+  });
+}
+
+test("widgets render while the initial versions request is still pending", async ({ page }) => {
+  const { counts } = await fixture(page, true);
+  const release = Promise.withResolvers<void>();
+  await page.route("**/api/dashboard/versions", async (route) => {
+    await release.promise;
+    await route.fallback();
+  });
+  try {
+    await page.goto("/dashboard");
+    await expect(page.getByText("101", { exact: true })).toBeVisible({ timeout: 3000 });
+    await expect.poll(() => counts.github + counts.leetcode + counts.activity).toBe(3);
+  } finally {
+    release.resolve();
+  }
+  await expect.poll(() => counts.versions).toBe(1);
+  await advanceMinute(page);
+  await expect.poll(() => counts.versions).toBe(2);
+  expect(counts.stats).toBe(1);
+});
+
+test("a permanent widget error needs an explicit retry even after a version change", async ({ page }) => {
+  const { state, counts } = await fixture(page);
+  let attempts = 0;
+  await page.route("**/api/dashboard/stats", (route) => {
+    attempts++;
+    return attempts === 1 ? route.fulfill({ status: 400, json: {} }) : route.fallback();
+  });
+  await page.goto("/dashboard");
+  const retry = page.getByRole("button", { name: /try again|retry/i });
+  await expect(retry).toBeVisible();
+  state.versions.dashboard++;
+  state.versions["activity-feed"]++;
+  await advanceMinute(page);
+  await expect.poll(() => counts.activity).toBe(2);
+  expect(attempts).toBe(1);
+  await retry.click();
+  await expect(page.getByText("101", { exact: true })).toBeVisible();
+  expect(attempts).toBe(2);
+});
+
+test("quick tab switches share a check and only a successful heartbeat counts", async ({ page }) => {
+  const { counts } = await fixture(page);
+  await page.route("**/api/dashboard/presence", (route) => route.fulfill({ status: 500, json: {} }), { times: 1 });
+  const failed = page.waitForResponse((r) => r.url().endsWith("/presence") && r.status() === 500);
+  await page.goto("/dashboard");
+  await failed;
+  await expect(page.getByText("101", { exact: true })).toBeVisible();
+  for (let i = 0; i < 10; i++) {
+    await visibility(page, "hidden");
+    await visibility(page, "visible");
+  }
+  expect(counts.versions).toBe(1);
+  await page.clock.fastForward(6000);
+  await expect.poll(() => counts.versions).toBe(2);
+  await expect.poll(() => counts.presence).toBe(1);
+  await visibility(page, "hidden");
+  await page.clock.fastForward(10_000);
+  await visibility(page, "visible");
+  await expect.poll(() => counts.versions).toBe(3);
+  expect(counts.presence).toBe(1);
+});
 
 for (const linked of [false, true]) {
   test(`overview loads each mounted resource once (LeetCode linked: ${linked})`, async ({ page }) => {
@@ -108,26 +198,72 @@ for (const linked of [false, true]) {
   });
 }
 
-test("a write racing the initial resource load is visible on the next check", async ({ page }) => {
+for (const first of ["stats", "versions"]) {
+  test(`a concurrent write is reconciled when ${first} arrives first`, async ({ page }) => {
+    const { state, counts } = await fixture(page);
+    const release = Promise.withResolvers<void>();
+    const versions = page.waitForResponse("**/api/dashboard/versions");
+    await page.route("**/api/dashboard/versions", async (route) => {
+      if (first === "stats") await release.promise;
+      await route.fallback();
+    });
+    state.versions.dashboard = 1;
+    await page.route(
+      "**/api/dashboard/stats",
+      async (route) => {
+        if (first === "versions") await versions;
+        await route.fulfill({
+          headers: { "X-Dashboard-Version": "0" },
+          json: { stats: { totalCommits: { value: "older", icon: "GitCommit" } }, lastSynced: "2026-01-01" },
+        });
+      },
+      { times: 1 },
+    );
+    await page.goto("/dashboard");
+    if (first === "stats") await expect(page.getByText("older", { exact: true })).toBeVisible();
+    release.resolve();
+    await expect(page.getByText("101", { exact: true })).toBeVisible();
+    await advanceMinute(page);
+    await expect.poll(() => counts.versions).toBe(2);
+    expect(counts.stats).toBe(1); // only the one correction went through the normal fixture
+    expect(counts.activity).toBe(1);
+    expect(counts.github).toBe(1);
+  });
+}
+
+test("transient errors back off across version changes and respect Retry-After", async ({ page }) => {
   const { state, counts } = await fixture(page);
-  await page.route(
-    "**/api/dashboard/stats",
-    async (route) => {
-      // The server has already read the old stats when the write commits, before the browser receives that response.
-      expect(route.request().headers()["x-dashboard-version"]).toBe("0");
-      state.versions.dashboard++;
-      await route.fulfill({ json: { stats: { totalCommits: { value: "older", icon: "GitCommit" } }, lastSynced: "2026-01-01" } });
-    },
-    { times: 1 },
-  );
+  let attempts = 0;
+  await page.route("**/api/dashboard/stats", (route) => {
+    attempts++;
+    if (attempts <= 2) return route.fulfill({ status: 503, json: {} });
+    if (attempts === 3) return route.fulfill({ status: 429, headers: { "Retry-After": "330" }, json: {} });
+    return route.fallback();
+  });
   await page.goto("/dashboard");
-  await expect(page.getByText("older", { exact: true })).toBeVisible();
-  await page.clock.fastForward(50_000);
-  await expect(page.getByText("older", { exact: true })).toBeVisible();
-  await page.clock.fastForward(10_000);
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  for (let i = 1; i <= 9; i++) {
+    state.versions.dashboard++;
+    state.versions["activity-feed"]++;
+    await advanceMinute(page);
+    await expect.poll(() => counts.activity).toBe(i + 1);
+    await expect.poll(() => attempts).toBe(i < 3 ? 2 : i < 9 ? 3 : 4);
+  }
   await expect(page.getByText("101", { exact: true })).toBeVisible();
-  expect(counts.versions).toBe(2);
-  expect(counts.activity).toBe(1);
+});
+
+test("a rejected heartbeat waits for Retry-After while version checks continue", async ({ page }) => {
+  const { counts } = await fixture(page);
+  await page.route("**/api/dashboard/presence", (route) => route.fulfill({ status: 429, headers: { "Retry-After": "90" }, json: {} }), {
+    times: 1,
+  });
+  await page.goto("/dashboard");
+  await expect(page.getByText("101", { exact: true })).toBeVisible();
+  await advanceMinute(page);
+  await expect.poll(() => counts.versions).toBe(2);
+  expect(counts.presence).toBe(0);
+  await advanceMinute(page);
+  await expect.poll(() => counts.presence).toBe(1);
 });
 
 test("a quiet failure keeps the last answer and retries an unchanged version", async ({ page }) => {
@@ -159,8 +295,43 @@ test("the production versions route supports a dashboard without Redis", async (
   await expect(page.getByText("101", { exact: true })).toBeVisible();
   state.value = "stored later";
   await advanceMinute(page);
+  await expect(page.getByText("101", { exact: true })).toBeVisible();
+  expect(counts.stats).toBe(1);
+  await page.clock.fastForward(4 * minute);
   await expect(page.getByText("stored later", { exact: true })).toBeVisible();
   expect(counts.stats).toBe(2);
+});
+
+test("a missing dashboard counter bounds calendar reads while other counters still work", async ({ page }) => {
+  const { state, counts } = await fixture(page, true);
+  delete state.versions.dashboard;
+  await page.goto("/dashboard");
+  await expect.poll(() => counts.leetcode).toBe(1);
+  for (let i = 1; i <= 10; i++) {
+    state.versions["activity-feed"]++;
+    await advanceMinute(page);
+    await expect.poll(() => counts.activity).toBe(i + 1);
+    await expect.poll(() => counts.stats).toBe(1 + Math.floor(i / 5));
+    await expect.poll(() => counts.leetcode).toBe(i === 10 ? 2 : 1);
+  }
+});
+
+test("the first-sync timer cannot bypass a permanent failure", async ({ page }) => {
+  const { state, counts } = await fixture(page);
+  state.synced = false;
+  await page.goto("/dashboard");
+  await expect(page.getByText("Syncing your GitHub history.")).toBeVisible();
+  let rejected = 0;
+  await page.route("**/api/dashboard/stats", (route) => {
+    rejected++;
+    return route.fulfill({ status: 403, json: {} });
+  });
+  await page.clock.fastForward(4000);
+  await expect.poll(() => rejected).toBe(1);
+  await expect(page.getByText("Activity 2", { exact: true })).toBeVisible();
+  await page.clock.fastForward(4000);
+  await expect.poll(() => counts.activity).toBe(3);
+  expect(rejected).toBe(1);
 });
 
 test("first-sync retries pause while hidden and stop when stats arrive", async ({ page }) => {
@@ -170,6 +341,7 @@ test("first-sync retries pause while hidden and stop when stats arrive", async (
   await expect(page.getByText("Syncing your GitHub history.")).toBeVisible();
   await page.clock.fastForward(4000);
   await expect.poll(() => counts.stats).toBe(2);
+  await expect(page.getByText("Activity 2", { exact: true })).toBeVisible();
   await visibility(page, "hidden");
   await page.clock.fastForward(20_000);
   expect(counts.stats).toBe(2);
@@ -255,9 +427,8 @@ test("a reauth response navigates to the existing sign-in flow", async ({ page, 
   expect(counts.stats).toBe(1);
 });
 
-test("a polling response cannot undo an optimistic registration", async ({ page }) => {
-  const { state } = await fixture(page);
-  const event = {
+function workshop() {
+  return {
     id: "test-event",
     title: "Workshop",
     tags: [],
@@ -273,11 +444,43 @@ test("a polling response cannot undo an optimistic registration", async ({ page 
     isMine: false,
     isRegistered: false,
   };
+}
+
+test("leaving Events lets an in-flight registration finish once", async ({ page }) => {
+  await fixture(page);
+  const release = Promise.withResolvers<void>();
+  const url = "**/api/dashboard/events/test-event/register";
+  let writes = 0;
+  await page.route("**/api/dashboard/events?*", (route) => route.fulfill({ json: { events: [workshop()] } }));
+  await page.route(url, async (route) => {
+    writes++;
+    await release.promise;
+    await route.fulfill({ json: { success: true } });
+  });
+  await page.goto("/dashboard/events");
+  const started = page.waitForRequest(url);
+  await page.getByRole("button", { name: "Register now" }).click();
+  const request = await started;
+  try {
+    await page.getByRole("link", { name: "Overview", exact: true }).click();
+    await expect(page.getByText("101", { exact: true })).toBeVisible();
+  } finally {
+    release.resolve();
+  }
+  expect((await request.response())?.status()).toBe(200);
+  expect(writes).toBe(1);
+});
+
+test("a polling response cannot undo an optimistic registration", async ({ page }) => {
+  const { state } = await fixture(page);
+  const event = workshop();
   let finish!: () => void;
   const pending = new Promise<void>((resolve) => {
     finish = resolve;
   });
-  await page.route("**/api/dashboard/events?*", (route) => route.fulfill({ json: { events: [event] } }));
+  await page.route("**/api/dashboard/events?*", (route) =>
+    route.fulfill({ headers: { "X-Dashboard-Version": String(state.versions.events) }, json: { events: [event] } }),
+  );
   await page.route("**/api/dashboard/events/test-event/register", async (route) => {
     await pending;
     return route.fulfill({ status: 409, json: { error: "Event is full" } });
@@ -338,6 +541,7 @@ test("the first-sync retry budget survives a tab switch", async ({ page }) => {
   state.synced = false;
   await page.goto("/dashboard");
   await expect(page.getByText("Syncing your GitHub history.")).toBeVisible();
+  await expect(page.getByText("Activity 1", { exact: true })).toBeVisible();
   for (let attempt = 1; attempt <= 15; attempt++) {
     if (attempt === 8) {
       await visibility(page, "hidden");
@@ -345,8 +549,11 @@ test("the first-sync retry budget survives a tab switch", async ({ page }) => {
       await visibility(page, "visible");
       await expect.poll(() => counts.versions).toBe(2);
     }
+    // Both responses must settle before the next tick. In-flight requests are deliberately skipped.
+    state.value = String(200 + attempt);
     await page.clock.fastForward(4000);
-    await expect.poll(() => counts.stats).toBe(1 + attempt);
+    await expect(page.getByText(state.value, { exact: true })).toBeVisible();
+    await expect(page.getByText(`Activity ${1 + attempt}`, { exact: true })).toBeVisible();
   }
   await page.clock.fastForward(12_000);
   expect(counts.stats).toBe(16);
@@ -430,7 +637,7 @@ test("a failed widget retries during a versions outage without refreshing health
   const failedStats = page.waitForResponse((r) => r.url().endsWith("/stats") && r.status() === 503);
   await advanceMinute(page);
   await failedStats;
-  await expect.poll(() => counts.activity).toBe(2);
+  await expect.poll(() => counts.activity).toBe(1);
 
   state.failStats = false;
   state.value = "stats recovered";
@@ -438,12 +645,12 @@ test("a failed widget retries during a versions outage without refreshing health
   await advanceMinute(page);
   await expect(page.getByText("stats recovered", { exact: true })).toBeVisible();
   expect(counts.stats).toBe(3);
-  expect(counts.activity).toBe(2);
+  expect(counts.activity).toBe(1);
   const failedCheck = page.waitForResponse((r) => r.url().endsWith("/versions") && r.status() === 503);
   await advanceMinute(page);
   await failedCheck;
   expect(counts.stats).toBe(3);
-  expect(counts.activity).toBe(2);
+  expect(counts.activity).toBe(1);
 });
 
 test("polling loads and refreshes without AbortSignal.any", async ({ page }) => {

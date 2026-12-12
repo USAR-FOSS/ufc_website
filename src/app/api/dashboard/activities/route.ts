@@ -3,7 +3,7 @@ import { dashboardVersion, getOrSetCached } from "@/server/cache/cache";
 import { requireSession } from "@/server/auth/session";
 import { prisma } from "@/server/db/prisma";
 import { notExpired } from "@/server/features/activity/retention";
-import { json, withApiErrorHandling } from "@/server/http/api";
+import { versionedJson, withApiErrorHandling } from "@/server/http/api";
 
 export const GET = withApiErrorHandling(async (request: NextRequest) => {
   const session = await requireSession(request);
@@ -45,7 +45,7 @@ export const GET = withApiErrorHandling(async (request: NextRequest) => {
     };
   });
 
-  return json(payload);
+  return versionedJson(payload.value, payload.version);
 });
 
 function timeAgo(date: Date) {

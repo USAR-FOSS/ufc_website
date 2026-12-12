@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Activity, Calendar, Code2, GitCommit, GitPullRequest, Star, Trophy, type LucideIcon } from "lucide-react";
 import { useAuth } from "@/features/auth/auth-provider";
 import { useApi } from "@/components/dashboard/use-api";
@@ -67,18 +67,19 @@ export default function DashboardPage() {
   const waitingForSync = statsReq.data !== null && !statsReq.data.lastSynced;
   const { active } = useDashboardPolling();
   const tries = useRef(0);
-  const { refresh: refreshStats } = statsReq;
-  const { refresh: refreshActivity } = activityReq;
+  const retrySync = useEffectEvent(() => {
+    if (statsReq.canPoll) statsReq.refresh();
+    if (activityReq.canPoll) activityReq.refresh();
+  });
   useEffect(() => {
     if (!waitingForSync) tries.current = 0;
     if (!waitingForSync || !active || tries.current >= 15) return;
     const timer = window.setInterval(() => {
-      refreshStats();
-      refreshActivity();
+      retrySync();
       if (++tries.current >= 15) window.clearInterval(timer);
     }, 4_000);
     return () => window.clearInterval(timer);
-  }, [waitingForSync, active, refreshStats, refreshActivity]);
+  }, [waitingForSync, active]);
 
   const loading = statsReq.loading;
   const error = statsReq.error;

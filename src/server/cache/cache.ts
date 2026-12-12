@@ -170,11 +170,11 @@ export async function getOrSetCached<T>(
   // Matching browser hints can share the cache lookup. Only the version Redis returned groups database loads.
   return share(reads, `${id}\u0000${expectedVersion ?? ""}`, async () => {
     const { value: cached, version } = await readCache<T>(namespace, key, expectedVersion);
-    if (cached !== null) return cached;
+    if (cached !== null) return { value: cached, version };
     return share(loads, `${id}\u0000${version ?? ""}`, async () => {
       const value = await loader();
       if (value !== null && value !== undefined) await writeCache(namespace, key, version, value, ttlSeconds);
-      return value;
+      return { value, version };
     });
   });
 }
@@ -202,11 +202,17 @@ export async function invalidateCache(...namespaces: CacheNamespace[]) {
   );
 }
 
-export async function getCacheVersions() {
+/** Tag an uncached read before querying the database so a concurrent change is visible on the next check. */
+export async function getCacheVersion(namespace: CacheNamespace) {
+  const version = (await getCacheVersions([namespace]))[namespace];
+  return version === undefined ? null : String(version);
+}
+
+export async function getCacheVersions(namespaces: CacheNamespace[] = ALL_NAMESPACES) {
   // A missing counter means its database could not answer. A healthy database with no writes yet returns zero.
   const result: Partial<Record<CacheNamespace, number>> = {};
   const byDatabase = new Map<Database, CacheNamespace[]>();
-  for (const namespace of ALL_NAMESPACES) {
+  for (const namespace of namespaces) {
     const database = databaseOf(namespace);
     if (database) byDatabase.set(database, [...(byDatabase.get(database) ?? []), namespace]);
   }

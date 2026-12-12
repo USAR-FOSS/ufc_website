@@ -11,9 +11,14 @@ export default defineConfig({
   webServer: {
     command: "npm run start -- --hostname 127.0.0.1 --port 43133",
     cwd: process.cwd(),
+    timeout: 180_000,
     url: baseURL,
     env: {
       NEXTAUTH_URL: baseURL,
+      OIDC_LOGIN: "on",
+      OIDC_ISSUER: baseURL,
+      OIDC_CLIENT_ID: "dashboard-test",
+      OIDC_CLIENT_SECRET: "test-only",
       NEXTAUTH_SECRET: sessionSecret,
       UPSTASH_REDIS_REST_URL: "",
       UPSTASH_REDIS_STATE_REST_URL: "",

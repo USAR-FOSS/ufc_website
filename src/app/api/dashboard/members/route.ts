@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { dashboardVersion, getOrSetCached } from "@/server/cache/cache";
 import { prisma } from "@/server/db/prisma";
 import { requireSession } from "@/server/auth/session";
-import { json, withApiErrorHandling } from "@/server/http/api";
+import { versionedJson, withApiErrorHandling } from "@/server/http/api";
 
 /** The most members `?all=1` returns. A club of this size is far below it; the cap only keeps one response from growing without bound. */
 const ALL_CAP = 2000;
@@ -67,7 +67,7 @@ export const GET = withApiErrorHandling(async (request: NextRequest) => {
       }));
       return { success: true, members, total: members.length, truncated };
     });
-    return json(payload);
+    return versionedJson(payload.value, payload.version);
   }
 
   const limit = Math.min(Math.max(Number(searchParams.get("limit")) || 20, 1), 100);
@@ -128,5 +128,5 @@ export const GET = withApiErrorHandling(async (request: NextRequest) => {
     };
   });
 
-  return json(payload);
+  return versionedJson(payload.value, payload.version);
 });

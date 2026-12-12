@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { dashboardVersion, getOrSetCached } from "@/server/cache/cache";
 import { requireSession } from "@/server/auth/session";
 import { prisma } from "@/server/db/prisma";
-import { badRequest, json, withApiErrorHandling } from "@/server/http/api";
+import { badRequest, versionedJson, withApiErrorHandling } from "@/server/http/api";
 import { enforceRateLimit } from "@/server/security/rate-limit";
 
 const QUERY = `
@@ -71,5 +71,5 @@ export const GET = withApiErrorHandling(async (request: NextRequest) => {
     () => fetchCalendar(linked.leetcodeUsername!),
   );
 
-  return json({ success: true, ...calendar });
+  return versionedJson({ success: true, ...calendar.value }, calendar.version);
 });

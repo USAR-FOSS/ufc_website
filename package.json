@@ -37,8 +37,7 @@
     "next-auth": "^4.24.15",
     "prisma": "^7.10.0",
     "react": "19.2.8",
-    "react-dom": "19.2.8",
-    "swr": "^2.5.1"
+    "react-dom": "19.2.8"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",

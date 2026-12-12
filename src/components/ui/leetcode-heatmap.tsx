@@ -23,6 +23,7 @@ export default function LeetCodeHeatmap({ username }: Props) {
     username ? "/api/leetcode/submissions" : null,
     {
       namespace: "dashboard",
+      fallbackMs: 10 * 60_000, // Match the server calendar cache when version counters are unavailable.
       errorMessage: "We couldn't load your LeetCode submissions just now.",
     },
   );

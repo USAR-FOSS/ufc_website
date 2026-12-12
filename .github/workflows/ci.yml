@@ -156,6 +156,11 @@ jobs:
       # Generates the Prisma client, then type checks and builds the site.
       - run: npm run build
 
+      - name: Run the dashboard browser tests against the production build
+        run: |
+          npx playwright install chromium --with-deps
+          npm run test:dashboard
+
       - name: Start the site on localhost:3000 and wait until it answers
         run: |
           # Run Next directly rather than through `npm start`, so the process id saved here is the server's own and can be stopped.

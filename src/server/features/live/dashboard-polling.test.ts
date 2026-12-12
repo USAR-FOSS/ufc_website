@@ -47,15 +47,6 @@ test("dashboard polling against the Redis REST interface", async (t) => {
         afterScan?.();
         return snapshot;
       }
-      case "eval": {
-        // EVAL <script> 1 <hash> <field> <observed value> ...
-        const pairs = args.slice(2);
-        let removed = 0;
-        for (let i = 0; i < pairs.length; i += 2) {
-          if (fields.get(pairs[i]) === pairs[i + 1] && fields.delete(pairs[i])) removed++;
-        }
-        return removed;
-      }
       case "hdel":
         return args.filter((field) => fields.delete(field)).length;
       case "mget":
@@ -91,14 +82,33 @@ test("dashboard polling against the Redis REST interface", async (t) => {
     assert.equal(await siteIsIdle(), false);
     assert.equal(fields.get("watching:returning-member"), `1|${now + 150_000}`);
   });
+  await t.test("only a verified cache version goes in the response header, leaving the JSON unchanged", async () => {
+    const { versionedJson } = await import("@/server/http/api");
+    const { getCacheVersion } = await import("@/server/cache/cache");
+    const version = await getCacheVersion("dashboard");
+    const payload = { total: 12 };
+    const response = versionedJson(payload, version);
+    assert.equal(response.headers.get("X-Dashboard-Version"), "0");
+    assert.match(response.headers.get("Cache-Control") ?? "", /no-store/);
+    assert.deepEqual(await response.json(), payload);
+    const errors = t.mock.method(console, "error", () => {});
+    try {
+      const unavailable = await getCacheVersion("members");
+      assert.equal(unavailable, null);
+      assert.equal(versionedJson(payload, unavailable).headers.has("X-Dashboard-Version"), false);
+      assert.equal(errors.mock.calls.length, 1);
+    } finally {
+      errors.mock.restore();
+    }
+  });
   await t.test("a version seen on another instance bypasses a stale local cache hit", async () => {
     const load = () =>
       getOrSetCached("leaderboard", "same-list", 60, String(remoteVersion), () => {
         throw new Error("Expected a Redis cache hit");
       });
-    assert.deepEqual(await load(), { commits: 0 });
+    assert.deepEqual(await load(), { value: { commits: 0 }, version: "0" });
     remoteVersion = 1;
-    assert.deepEqual(await load(), { commits: 1 });
+    assert.deepEqual(await load(), { value: { commits: 1 }, version: "1" });
   });
 
   await t.test("different browser version hints share one loader for the same stored version", async () => {
@@ -129,11 +139,14 @@ test("dashboard polling against the Redis REST interface", async (t) => {
     await started.promise;
     remoteVersion++;
     try {
-      assert.equal(await getOrSetCached("leaderboard", "overlap", 60, String(remoteVersion), async () => "new"), "new");
+      assert.deepEqual(await getOrSetCached("leaderboard", "overlap", 60, String(remoteVersion), async () => "new"), {
+        value: "new",
+        version: String(remoteVersion),
+      });
     } finally {
       release.resolve();
     }
-    assert.equal(await old, "old");
+    assert.deepEqual(await old, { value: "old", version: String(remoteVersion - 1) });
   });
 
   await t.test("a failed Redis lookup serves the data without writing to an unverified version", async () => {
@@ -141,7 +154,7 @@ test("dashboard polling against the Redis REST interface", async (t) => {
     failCacheRead = true;
     const errors = t.mock.method(console, "error", () => {});
     try {
-      assert.equal(await getOrSetCached("leaderboard", "unverified", 60, undefined, async () => 12), 12);
+      assert.deepEqual(await getOrSetCached("leaderboard", "unverified", 60, undefined, async () => 12), { value: 12, version: null });
       assert.equal(cacheWrites, before);
       assert.equal(errors.mock.calls.length, 1);
     } finally {

@@ -129,16 +129,6 @@ export async function markWatching(userId: string) {
 
 /* ------------------------------------------------------------------------------------------------ the notes */
 
-const REMOVE_UNCHANGED = `
-  local removed = 0
-  for i = 1, #ARGV, 2 do
-    if redis.call('HGET', KEYS[1], ARGV[i]) == ARGV[i + 1] then
-      removed = removed + redis.call('HDEL', KEYS[1], ARGV[i])
-    end
-  end
-  return removed
-`;
-
 export class PollState {
   private fields = new Map<string, string>();
   private asked = new Set<string>();
@@ -242,13 +232,12 @@ export class PollState {
     const expired = entries.filter(([, value]) => decode(value, now) === null);
     let removed = 0;
     if (redis) {
-      // Presence may renew a field after HGETALL. Compare and delete in the same Redis operation.
+      // Skip notes renewed during the scan. A heartbeat can still race HDEL and will restore presence on its next tick.
       for (const part of chunks(expired, FIELDS_PER_COMMAND)) {
-        removed += await redis.eval<string[], number>(
-          REMOVE_UNCHANGED,
-          [POLL_STATE_KEY],
-          part.flatMap(([field, value]) => [field, String(value)]),
-        );
+        const names = part.map(([name]) => name);
+        const current = await redis.hmget<Record<string, unknown>>(POLL_STATE_KEY, ...names);
+        const stale = names.filter((name) => current?.[name] === raw?.[name]);
+        if (stale.length) removed += await redis.hdel(POLL_STATE_KEY, ...stale);
       }
     } else {
       for (const [field] of expired) if (memory.delete(field)) removed++;

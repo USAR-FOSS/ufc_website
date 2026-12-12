@@ -1,14 +1,34 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { handleDashboardSession, useDashboardPolling } from "./dashboard-polling";
+import { handleDashboardSession, retryAfter, useDashboardPolling } from "./dashboard-polling";
 import type { CacheNamespace } from "@/server/cache/cache";
 
-type Settled<T> = { key: string; data: T | null; error: string | null };
+const MINUTE = 60_000;
+
+type Settled<T> = {
+  key: string;
+  quiet: number;
+  data: T | null;
+  error: string | null;
+  version?: number;
+  started: number;
+  received?: number;
+  failures: number;
+  retryAt: number;
+};
+
+function nextRetry(status: number, failures: number, started: number, serverDelay: number) {
+  if (status >= 400 && status < 500 && status !== 408 && status !== 429) return Infinity;
+  const delay = Math.min(15, 2 ** (failures - 1)) * MINUTE;
+  // Allow a second of jitter between the version check and the widget request it triggers.
+  return Math.max(started + delay - 1000, serverDelay);
+}
 
 interface Options {
   namespace?: CacheNamespace;
+  fallbackMs?: number;
   timeoutMs?: number;
   errorMessage?: string;
 }
@@ -25,13 +45,16 @@ export function useDashboardRequest() {
 
   return useCallback(
     async (url: string, options: RequestInit = {}) => {
-      const signal = options.signal ?? lifetime.current?.signal;
-      if (!viewerId || !signal) throw new Error("Dashboard account unavailable");
-      signal.throwIfAborted();
+      const scope = lifetime.current?.signal;
+      if (!viewerId || !scope) throw new Error("Dashboard account unavailable");
+      scope.throwIfAborted();
+      // Navigation can discard a read. A submitted write must be allowed to finish.
+      const read = /^(GET|HEAD)$/i.test(options.method ?? "GET");
+      const signal = options.signal ?? (read ? scope : undefined);
       const headers = new Headers(options.headers);
       headers.set("X-Dashboard-Viewer", viewerId);
       const response = await fetch(url, { ...options, headers, signal });
-      await handleDashboardSession(response, signal);
+      if (!scope.aborted) await handleDashboardSession(response, signal ?? scope);
       return response;
     },
     [viewerId],
@@ -47,23 +70,27 @@ export function useDashboardRequest() {
  */
 export function useApi<T>(
   url: string | null,
-  { namespace, timeoutMs = 20_000, errorMessage = "Something went wrong. Please try again." }: Options = {},
+  { namespace, fallbackMs = 5 * MINUTE, timeoutMs = 20_000, errorMessage = "Something went wrong. Please try again." }: Options = {},
 ) {
-  const { snapshot } = useDashboardPolling();
+  const { active, snapshot } = useDashboardPolling();
   const request = useDashboardRequest();
-  // Read the baseline before loading versioned data. A write racing that load is then visible on the next check.
-  const ready = !namespace || !!snapshot;
-  const revision = namespace && snapshot ? (snapshot.versions[namespace] ?? `unavailable:${snapshot.lastSuccessfulCheck}`) : undefined;
-  const failed = useRef(false);
   const [settled, setSettled] = useState<Settled<T> | null>(null);
   const [nonce, setNonce] = useState(0); // reload(): part of the key, so the loader shows
   const [quiet, setQuiet] = useState(0); // refresh(): not part of the key, so it doesn't
 
   const key = url === null ? "" : `${url}#${nonce}`;
 
+  const current = settled?.key === key ? settled : null;
+  const reload = useCallback(() => setNonce((n) => n + 1), []);
+  const refresh = useCallback(() => setQuiet((n) => n + 1), []);
+  const latestSnapshot = useEffectEvent(() => snapshot);
+  const sampled = useRef<typeof snapshot>(undefined);
+
   useEffect(() => {
-    if (url === null || !ready) return;
-    failed.current = false;
+    if (url === null) return;
+    const started = Date.now();
+    sampled.current = latestSnapshot();
+    const hint = namespace ? sampled.current?.versions[namespace] : undefined;
     const controller = new AbortController();
     let timedOut = false;
     const timer = window.setTimeout(() => {
@@ -71,42 +98,69 @@ export function useApi<T>(
       controller.abort();
     }, timeoutMs);
 
-    request(url, {
-      signal: controller.signal,
-      headers: typeof revision === "number" ? { "X-Dashboard-Version": String(revision) } : undefined,
-    })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`Request failed (${res.status})`);
-        return res.json() as Promise<T>;
-      })
-      .then((data) => {
-        if (!controller.signal.aborted) setSettled({ key, data, error: null });
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted && !timedOut) return; // we aborted it ourselves (a newer request took over): nothing to report
-        failed.current = true;
-        console.error(`Error fetching ${url}:`, err);
+    async function load(path: string) {
+      let response: Response | undefined;
+      try {
+        response = await request(path, {
+          signal: controller.signal,
+          headers: hint === undefined ? undefined : { "X-Dashboard-Version": String(hint) },
+        });
+        if (!response.ok) throw new Error(`Request failed (${response.status})`);
+        const data = (await response.json()) as T;
+        const header = response.headers.get("X-Dashboard-Version");
+        const version = header === null ? undefined : Number(header);
+        if (!controller.signal.aborted) {
+          setSettled({ key, quiet, started, received: Date.now(), data, error: null, version, failures: 0, retryAt: 0 });
+        }
+      } catch (err) {
+        if (controller.signal.aborted && !timedOut) return;
+        console.error(`Error fetching ${path}:`, err);
         const message = timedOut ? "That took too long. Please try again." : errorMessage;
-        // A background refresh that fails shouldn't wipe a list that's already on screen.
-        setSettled((prev) => (prev && prev.key === key && prev.data ? prev : { key, data: null, error: message }));
-      })
-      .finally(() => window.clearTimeout(timer));
-
+        const status = response?.status ?? 0;
+        const serverDelay = retryAfter(response);
+        setSettled((prev) => {
+          const previous = prev?.key === key ? prev : null;
+          const failures = (previous?.failures ?? 0) + 1;
+          const data = previous?.data ?? null;
+          return {
+            key,
+            quiet,
+            started,
+            data,
+            error: data === null ? message : null,
+            failures,
+            retryAt: nextRetry(status, failures, started, serverDelay),
+          };
+        });
+      } finally {
+        window.clearTimeout(timer);
+      }
+    }
+    void load(url);
     return () => {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [url, key, quiet, timeoutMs, errorMessage, ready, revision, request]);
+  }, [url, key, quiet, timeoutMs, errorMessage, request, namespace]);
 
-  const reload = useCallback(() => setNonce((n) => n + 1), []);
-  const refresh = useCallback(() => setQuiet((n) => n + 1), []);
-
-  // A failed quiet read keeps its last good value. Retry on the next sample even if the version then stays the same.
   useEffect(() => {
-    if (namespace && failed.current) refresh();
-  }, [namespace, snapshot, refresh]);
+    // Never interrupt the initial load or an in-flight refresh. Compare the version returned with the data when it arrives.
+    if (!active || !namespace || !snapshot || snapshot === sampled.current || !current || current.quiet !== quiet) return;
+    const { checkedAt, versions } = snapshot;
+    const version = versions[namespace];
+    if (current.failures) {
+      if (checkedAt < current.retryAt) return;
+    } else if (version === undefined || current.version === undefined) {
+      if (checkedAt - current.started < fallbackMs - 1000) return;
+    } else {
+      // A lower counter seen during the read can be an older sample. A later one means the counter reset.
+      if (version === current.version || (version < current.version && checkedAt <= (current.received ?? current.started))) return;
+    }
+    // Let navigation or a manual refresh in this turn cancel the queued background read.
+    const timer = window.setTimeout(refresh, 0);
+    return () => window.clearTimeout(timer);
+  }, [active, namespace, snapshot, current, quiet, fallbackMs, refresh]);
 
-  const current = settled && settled.key === key ? settled : null;
   // While a quiet refresh is in flight we keep showing the last answer for this key.
   return {
     data: current?.data ?? null,
@@ -114,5 +168,6 @@ export function useApi<T>(
     loading: url !== null && current === null,
     reload,
     refresh,
+    canPoll: !current?.failures && current?.quiet === quiet,
   };
 }

@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma, type ApprovalStatus, type Event, type EventStatus } from "@prisma/client";
-import { getOrSetCached, invalidateCache, readCache, writeCache } from "@/server/cache/cache";
+import { getCacheVersion, getOrSetCached, invalidateCache, readCache, writeCache } from "@/server/cache/cache";
 import { prisma } from "@/server/db/prisma";
 import { isAdminAccount } from "@/server/auth/roles";
 import { badRequest, conflict, forbidden, notFound, tooManyRequests, unauthorized } from "@/server/http/api";
@@ -196,28 +196,31 @@ function forViewer<T extends { id: string; creatorId: string }>(events: T[], vie
  */
 export async function listEvents(viewerId: string | null, options: { view: EventView; limit: number; offset: number; version?: string }) {
   const isPublic = options.view === "upcoming" || options.view === "past";
-  const adminCheck = viewerId
-    ? roleOf(viewerId).then(
-        (role) => role === "ADMIN",
-        () => false,
-      )
-    : Promise.resolve(false);
-  const quotaPromise = viewerId ? getQuota(viewerId) : Promise.resolve(null);
-  const registeredPromise = registeredSet(viewerId);
-
-  // Upcoming and past are public, so they are shared and cached. Proposals (pending, rejected, all) depend on who is asking, so they are not.
-  if (isPublic) {
-    const [admin, quota, registered, page] = await Promise.all([
-      adminCheck,
-      quotaPromise,
-      registeredPromise,
-      publicPage(options.view as "upcoming" | "past", options.limit, options.offset, options.version),
-    ]);
-    return { events: forViewer(page.events, viewerId, registered), total: page.total, hasMore: page.hasMore, isAdmin: admin, quota };
+  // Read the page version before the viewer's registration and quota. A concurrent write will then invalidate the whole result.
+  const { value: page, version } = isPublic
+    ? await publicPage(options.view, options.limit, options.offset, options.version)
+    : { value: null, version: await getCacheVersion("events") };
+  const [admin, quota, registered] = await Promise.all([
+    viewerId
+      ? roleOf(viewerId).then(
+          (role) => role === "ADMIN",
+          () => false,
+        )
+      : false,
+    viewerId ? getQuota(viewerId) : null,
+    registeredSet(viewerId),
+  ]);
+  if (page) {
+    return {
+      version,
+      events: forViewer(page.events, viewerId, registered),
+      total: page.total,
+      hasMore: page.hasMore,
+      isAdmin: admin,
+      quota,
+    };
   }
 
-  // The proposals a person may see depend on whether they are an admin, so that comes first, alongside the other things that do not depend on it.
-  const [admin, quota, registered] = await Promise.all([adminCheck, quotaPromise, registeredPromise]);
   const viewer = viewerId ? { id: viewerId, admin } : null;
   const where = visibility(options.view, viewer);
   const [events, total] = await Promise.all([
@@ -233,6 +236,7 @@ export async function listEvents(viewerId: string | null, options: { view: Event
   ]);
 
   return {
+    version,
     events: events.map((e) => present(e, viewer, registered)),
     total,
     hasMore: options.offset + events.length < total,
