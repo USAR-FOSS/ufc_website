@@ -9,6 +9,7 @@ import { MaskLine, Reveal } from "./motion-primitives";
 import { Logo } from "./logo";
 import { PixelMark } from "./pixel-mark";
 import { Badge, Pin, Scribble, Sticker, Tape } from "./scrap";
+import { DiscordIcon, GithubIcon, InstagramIcon, WhatsappIcon } from "@/components/ui/social-icons";
 
 const CLONE = "git clone https://github.com/USAR-FOSS/ufc_website";
 
@@ -20,10 +21,10 @@ const STEPS = [
 
 /** The tear-off tabs along the bottom of the flyer. Order = how people usually find us. */
 const TABS = [
-  { label: "WhatsApp", note: "event links", href: LINKS.whatsapp, bg: "#9af2c6" },
-  { label: "Discord", note: "talk shop", href: LINKS.discord, bg: "#c7b3ff" },
-  { label: "Instagram", note: "posters", href: LINKS.instagram, bg: "#ffb3cf" },
-  { label: "GitHub", note: "the code", href: LINKS.github, bg: "#ffe36e" },
+  { label: "WhatsApp", Icon: WhatsappIcon, href: LINKS.whatsapp, bg: "#9af2c6" },
+  { label: "Discord", Icon: DiscordIcon, href: LINKS.discord, bg: "#c7b3ff" },
+  { label: "Instagram", Icon: InstagramIcon, href: LINKS.instagram, bg: "#ffb3cf" },
+  { label: "GitHub", Icon: GithubIcon, href: LINKS.github, bg: "#ffe36e" },
 ];
 
 const CONFETTI = ["#14140f", "#fbf6e6", "#ffe36e", "#ffb3cf", "#9bd7ff", "#c7b3ff"];
@@ -135,18 +136,18 @@ function Flyer() {
               href={t.href}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={`${t.label} — ${t.note}`}
-              className="group relative h-44 origin-top border-x border-dashed border-black/35 px-1 pb-3 pt-3 text-black transition-all duration-500 [transition-timing-function:cubic-bezier(0.2,1.4,0.4,1)] hover:z-10 hover:translate-y-3 hover:shadow-[0_14px_20px_-8px_rgba(0,0,0,0.5)]"
+              aria-label={t.label}
+              className="group relative h-52 origin-top border-x border-dashed border-black/35 px-1 pb-3 pt-3 text-black transition-all duration-500 [transition-timing-function:cubic-bezier(0.2,1.4,0.4,1)] hover:z-10 hover:translate-y-3 hover:shadow-[0_14px_20px_-8px_rgba(0,0,0,0.5)]"
               style={{ background: t.bg, rotate: "0deg", ["--r" as string]: `${(i % 2 ? 1 : -1) * (5 + i)}deg` }}
               onMouseEnter={(e) => (e.currentTarget.style.rotate = e.currentTarget.style.getPropertyValue("--r"))}
               onMouseLeave={(e) => (e.currentTarget.style.rotate = "0deg")}
             >
               <span className="flex h-full flex-col items-center justify-between">
                 <span className="pixel text-xl [writing-mode:vertical-rl] rotate-180">{t.label}</span>
-                <span className="code text-[0.58rem] uppercase tracking-wider opacity-60 [writing-mode:vertical-rl] rotate-180">
-                  {t.note}
+                <span className="flex flex-col items-center gap-2">
+                  <t.Icon className="size-6" />
+                  <ArrowUpRight className="size-4 transition-transform duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
                 </span>
-                <ArrowUpRight className="size-4 transition-transform duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
               </span>
             </a>
           ))}
