@@ -2,15 +2,15 @@ import "server-only";
 import type { ActivityType, Prisma } from "@prisma/client";
 
 /**
- * How long activity pulled in from outside services is kept. Only GitHub and LeetCode activity expires: it is re-imported on every sync,
- * so old copies are only clutter. Everything about events (proposals, decisions, registrations) and members joining is part of the club's
- * own record and is never deleted or hidden by age.
+ * How long activity stays in the feeds. Every list hides anything older than this. Only GitHub and LeetCode activity is also deleted: it is
+ * re-imported on every sync, so old copies are only clutter. Entries about events and members joining are the club's own record, so their
+ * rows are kept.
  *
  * One definition, used by the cleanup job, the GitHub import and every list that shows activity, so they cannot disagree.
  */
 export const ACTIVITY_RETENTION_MS = 36 * 60 * 60 * 1000;
 
-/** The kinds of activity that come from a service and so expire. */
+/** The kinds of activity that come from a service and so are deleted once they are old. */
 export const SERVICE_ACTIVITY_TYPES: ActivityType[] = [
   "COMMIT",
   "PULL_REQUEST",
@@ -20,13 +20,11 @@ export const SERVICE_ACTIVITY_TYPES: ActivityType[] = [
   "LEETCODE_HARD",
 ];
 
-/** Service activity created before this moment is too old to show, keep or re-import. */
+/** Activity created before this moment is too old to show. Service activity this old is not kept or re-imported either. */
 export const activityCutoff = () => new Date(Date.now() - ACTIVITY_RETENTION_MS);
 
-/** For lists: everything except service activity that has expired. Event and member activity always passes. */
-export const notExpired = (): Prisma.ActivityWhereInput => ({
-  OR: [{ type: { notIn: SERVICE_ACTIVITY_TYPES } }, { createdAt: { gte: activityCutoff() } }],
-});
+/** For lists: only recent activity, of every kind. */
+export const notExpired = (): Prisma.ActivityWhereInput => ({ createdAt: { gte: activityCutoff() } });
 
-/** For the cleanup job: exactly the rows that have expired, and nothing about events. */
+/** For the cleanup job: exactly the rows to delete, and nothing about events. */
 export const expired = (): Prisma.ActivityWhereInput => ({ type: { in: SERVICE_ACTIVITY_TYPES }, createdAt: { lt: activityCutoff() } });
