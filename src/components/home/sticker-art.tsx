@@ -1,6 +1,5 @@
-"use client";
-
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
+import Image from "next/image";
 
 const INK = "#14140f";
 const S = { stroke: INK, strokeWidth: 3.5, strokeLinecap: "round", strokeLinejoin: "round" } as const;
@@ -229,3 +228,33 @@ export function StickerArt({ id, className }: { id: ArtId; className?: string })
     </svg>
   );
 }
+
+export type PileItem = {
+  id: string;
+  w: number;
+  h: number;
+  /** Treat the body as a circle (seals, coins) so it rolls instead of tipping over. */
+  round?: boolean;
+  node: ReactNode;
+};
+
+/** A pile item from one of our SVG doodles. */
+export const artItem = (id: ArtId, round = false): PileItem => ({
+  id,
+  w: ART_SIZE[id][0],
+  h: ART_SIZE[id][1],
+  round,
+  node: <StickerArt id={id} className="die-cut size-full" />,
+});
+
+/** A pile item from a picture in /public. `outline: false` swaps the white die-cut border for a soft shadow. */
+export const imgItem = (id: string, src: string, alt: string, w: number, h: number, outline = true): PileItem => ({
+  id,
+  w,
+  h,
+  node: (
+    <div className={`${outline ? "die-cut" : "soft-shadow"} relative size-full`}>
+      <Image src={src} alt={alt} fill sizes={`${w}px`} className="object-contain" draggable={false} />
+    </div>
+  ),
+});

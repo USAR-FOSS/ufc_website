@@ -1,5 +1,3 @@
-"use client";
-
 import { useId } from "react";
 import { Barcode, Tape } from "@/components/home/scrap";
 import { StickerArt } from "@/components/home/sticker-art";

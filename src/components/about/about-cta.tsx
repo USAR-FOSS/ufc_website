@@ -1,5 +1,3 @@
-"use client";
-
 import { MaskLine, Reveal } from "@/components/home/motion-primitives";
 import { Badge, Pin, Sticker } from "@/components/home/scrap";
 import { ArrowLink } from "@/components/home/arrow-link";

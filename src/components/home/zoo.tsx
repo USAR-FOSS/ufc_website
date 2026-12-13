@@ -1,6 +1,5 @@
-"use client";
-
-import { artItem, imgItem, StickerPile, type PileItem } from "./sticker-pile";
+import { artItem, imgItem, type PileItem } from "./sticker-art";
+import { StickerPile } from "./sticker-pile";
 import { Polaroid, Scribble } from "./scrap";
 import { MaskLine, Reveal } from "./motion-primitives";
 import { Ransom } from "./ransom";

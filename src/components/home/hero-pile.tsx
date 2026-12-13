@@ -1,7 +1,6 @@
-"use client";
-
 import { Badge } from "./scrap";
-import { artItem, imgItem, StickerPile, type PileItem } from "./sticker-pile";
+import { artItem, imgItem, type PileItem } from "./sticker-art";
+import { StickerPile } from "./sticker-pile";
 
 /** Order matters: phones keep only the first seven. Defined at module scope so the physics world isn't rebuilt on re-render. */
 const ITEMS: PileItem[] = [

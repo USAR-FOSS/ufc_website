@@ -1,5 +1,3 @@
-"use client";
-
 import Image from "next/image";
 import { MaskLine, Reveal } from "@/components/home/motion-primitives";
 import { Badge, Mark, Pin, PostIt, Scribble, Sticker, Tape } from "@/components/home/scrap";

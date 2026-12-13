@@ -1,5 +1,3 @@
-"use client";
-
 import { Badge, Mark, Pin, Polaroid, PostIt, Sticker, Tape } from "./scrap";
 import { MaskLine, Reveal } from "./motion-primitives";
 import { NOTES } from "./data";
