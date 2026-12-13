@@ -1,18 +1,10 @@
 import { verifySignatureAppRouter } from "@upstash/qstash/nextjs";
-import { syncGitHubUser } from "@/server/features/github/github-sync.service";
+import { handleGitHubSyncJob } from "@/server/jobs/sync-worker";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
-const handler = async (request: Request) => {
-  const body = (await request.json()) as { userId?: string; reason?: string };
-
-  if (!body.userId) {
-    return Response.json({ error: "userId is required" }, { status: 400 });
-  }
-
-  const result = await syncGitHubUser(body.userId);
-  return Response.json({ success: true, reason: body.reason, result });
-};
+const handler = async (request: Request) => handleGitHubSyncJob(request);
 
 const qstashSigningKeysConfigured = Boolean(process.env.QSTASH_CURRENT_SIGNING_KEY && process.env.QSTASH_NEXT_SIGNING_KEY);
 
