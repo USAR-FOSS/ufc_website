@@ -43,7 +43,6 @@ model User {
   @@map("users")
   @@index([joinedAt])
   @@index([lastActive])
-  @@index([role, joinedAt])
 }
 
 model Event {
@@ -90,9 +89,7 @@ model EventAttendee {
   
   @@unique([userId, eventId])
   @@map("event_attendees")
-  @@index([userId])
   @@index([eventId])
-  @@index([eventId, joinedAt])
 }
 
 model GitHubStats {
@@ -112,7 +109,6 @@ model GitHubStats {
   user          User @relation(fields: [userId], references: [id])
   
   @@map("github_stats")
-  @@index([lastSynced])
   @@index([contributions])
   @@index([commits])
 }
@@ -134,7 +130,6 @@ model LeetCodeStats {
   user              User @relation(fields: [userId], references: [id])
   
   @@map("leetcode_stats")
-  @@index([lastSynced])
   @@index([totalSolved])
 }
 
@@ -155,7 +150,6 @@ model Activity {
   
   @@map("activities")
   @@index([userId, createdAt])
-  @@index([createdAt])
   @@index([createdAt, id])
   @@index([type, createdAt])
 }
