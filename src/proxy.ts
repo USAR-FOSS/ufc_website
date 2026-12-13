@@ -7,7 +7,13 @@ import { needsSignIn } from "@/server/auth/reauth";
 function crossSite(request: NextRequest) {
   if (request.headers.get("sec-fetch-site") === "cross-site") return true;
   const origin = request.headers.get("origin");
-  return !!origin && origin !== request.nextUrl.origin;
+  if (!origin) return false;
+  // nextUrl can contain the server's bind address. Browsers send the public authority in Host, including any nondefault port.
+  const { protocol } = request.nextUrl;
+  const host = request.headers.get("host");
+  if (host === null) return origin !== request.nextUrl.origin;
+  const authority = host.toLowerCase().replace(protocol === "https:" ? /:443$/ : /:80$/, "");
+  return origin !== `${protocol}//${authority}`;
 }
 
 export async function proxy(request: NextRequest) {

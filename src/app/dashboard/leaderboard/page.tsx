@@ -6,7 +6,7 @@ import { Crown, Search, TrendingUp, Users } from "lucide-react";
 import { useAuth } from "@/features/auth/auth-provider";
 import { GithubIcon } from "@/components/ui/social-icons";
 import { Badge, Tape } from "@/components/home/scrap";
-import { useApi, useVersionStream } from "@/components/dashboard/use-api";
+import { useApi } from "@/components/dashboard/use-api";
 import { Avatar, Empty, ErrorPanel, PageHeader, Panel } from "@/components/dashboard/ui";
 import { SkeletonLeaderboard } from "@/components/dashboard/skeleton";
 
@@ -112,13 +112,11 @@ export default function LeaderboardPage() {
   const { user } = useAuth();
   const [sortBy, setSortBy] = useState<SortBy>("totalPoints");
   const [query, setQuery] = useState("");
-  const { data, error, loading, reload, refresh } = useApi<{ users?: LeaderboardUser[] }>("/api/dashboard/leaderboard?sortBy=totalPoints", {
+  const { data, error, loading, reload } = useApi<{ users?: LeaderboardUser[] }>("/api/dashboard/leaderboard?sortBy=totalPoints", {
+    namespace: "leaderboard",
     errorMessage: "We couldn't load the leaderboard just now.",
   });
   const all = useMemo(() => data?.users ?? [], [data]);
-
-  // The server tells us when this changes; refresh quietly, without a loading flash.
-  useVersionStream("leaderboard", refresh);
 
   // Ranked by the current sort. Ties share a place (1, 2, 2, 4), like a real scoreboard.
   const rows: Row[] = useMemo(() => {

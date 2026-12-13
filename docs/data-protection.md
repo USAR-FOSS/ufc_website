@@ -19,7 +19,7 @@ delete, and make a bad command or a leaked secret unable to destroy it.
 | `prisma.config.ts`, `prisma/db-guard.ts` | `DIRECT_URL` for migrations, and Prisma commands and the seed script refuse to touch the production host from a laptop                                                                                                      | The most likely way to lose everything is a local command run against production                                            |
 | `src/server/features/live/*`             | The scheduled poll does nothing (one Redis read) after 3 hours with nobody on the site. It loads only member ids first, and full rows only for the members who are due.                                                     | The poll used to keep the database busy all day and read everyone every run, and it silently stopped at 500 members         |
 | `src/server/cache/*`                     | A few seconds of in-memory cache per instance, one database call for a crowd asking the same thing, cache namespaces spread over several Redis databases, working memory (the poll's notes, locks) separated from the cache | Every Redis command is a network round trip, and the same few answers are asked for by everyone at once                     |
-| `src/app/api/stream/dashboard/route.ts`  | Version check every 10 s instead of 5, and one write per server for everyone watching instead of one per viewer                                                                                                             | These were the two things that grew with the number of viewers                                                              |
+| `versions` and `presence` routes         | Visible dashboard tabs check stored versions once a minute and renew viewer presence.                                                                                                                                       | Lets the scheduled worker idle after three quiet hours.                                                                     |
 | `leaderboard`, `stats` routes            | Load only the columns they show                                                                                                                                                                                             | Each member's row holds a whole year's contribution calendar, and the leaderboard loaded all of them                        |
 | `ops/`                                   | The SQL for restricted logins, and the backup job to put in its own repository                                                                                                                                              | See below                                                                                                                   |
 | `scripts/db-ping.mts`                    | `npm run db:ping` checks any database and says what the login can do                                                                                                                                                        | To check each step below worked                                                                                             |
@@ -38,8 +38,9 @@ delete, and make a bad command or a leaked secret unable to destroy it.
 | `CACHE_L1_SECONDS`                          | Vercel, optional                          | Seconds an instance may hold an answer in memory. Default 5.                         |
 | `LIVE_POLL_IDLE_HOURS`                      | Vercel, optional                          | Quiet hours before the scheduled poll pauses. Default 3, `0` turns it off.           |
 
-The poll schedule changed from every 2 minutes to every 5. While anyone has a dashboard open their server polls every minute by itself, so
-the people looking see no difference. Run `npm run jobs:schedule` after deploying to apply it.
+QStash checks due members every five minutes while the site is active. Returning to the dashboard renews presence for the next scheduled run. Visible tabs check stored versions about once a minute. Run `npm run jobs:schedule` after deploying a schedule change.
+
+With QStash configured and Redis absent, a dashboard heartbeat updates the member's `lastActive` timestamp in PostgreSQL at most once a minute. The worker reads it from the primary and treats the member as present for 150 seconds.
 
 ## Do these, in this order
 
@@ -120,7 +121,7 @@ And nothing in Redis is precious: losing a database costs a few slow minutes, ne
    `live-poll` says `*/5 * * * *`.
 2. Leave the site alone for 3 hours. In Neon, **Monitoring**, the compute should go to idle and then to sleep, and in QStash the poll
    messages should show as `skipped: nobody has been on the site lately`.
-3. Open a dashboard. Within about a minute the compute wakes and the data refreshes.
+3. Open a dashboard and check that the next scheduled live poll runs. After it saves new data, a visible dashboard should show the change on its next one-minute check.
 
 ### 7. The read replica (optional, only if Neon shows load)
 

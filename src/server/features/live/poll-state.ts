@@ -1,5 +1,6 @@
 import "server-only";
 import { getStateRedis } from "@/server/cache/redis";
+import { prisma } from "@/server/db/prisma";
 
 /**
  * What the live poll remembers between runs (when a member was last checked, the events ETag, a promised re-check, who has the dashboard open).
@@ -9,8 +10,10 @@ import { getStateRedis } from "@/server/cache/redis";
  * extra check.
  */
 export const POLL_STATE_KEY = "live:poll";
+export const WATCHING_SECONDS = 150;
+export const livePollSigningKeysConfigured = Boolean(process.env.QSTASH_CURRENT_SIGNING_KEY && process.env.QSTASH_NEXT_SIGNING_KEY);
 
-/** Written by the dashboard stream, read by the poll: "this member is looking at their dashboard right now". */
+/** Written by the dashboard presence endpoint, read by the poll: "this member is looking at their dashboard right now". */
 export const watchingField = (userId: string) => `watching:${userId}`;
 export const encodeState = (value: string, seconds: number) => `${value}|${Date.now() + seconds * 1000}`;
 
@@ -46,8 +49,7 @@ export async function clearPollBackoff(userId: string) {
 let localGateUntil = 0;
 
 /**
- * Lets one poll start, and then none for `seconds`. Two things start polls (QStash on its schedule, and a server with a dashboard open), and this
- * keeps them from running over each other or doing the same checks twice. Returns whether this caller may go ahead.
+ * Lets one poll start, and then none for `seconds`. This keeps overlapping deliveries from repeating the same checks. Returns whether this caller may go ahead.
  */
 export async function claimPoll(seconds: number) {
   const redis = getStateRedis();
@@ -69,7 +71,7 @@ export async function claimPoll(seconds: number) {
 /**
  * "Somebody was on the site lately." It is a single key that lives for LIVE_POLL_IDLE_HOURS (3 by default) after the last sign of life, so
  * its absence means nobody has been around for that long. The scheduled poll checks it first and does nothing at all when it is gone:
- * no database query, so the database is free to go to sleep. Anybody opening a dashboard brings it back, and polls straight away themselves.
+ * no database query, so the database is free to go to sleep. Opening a dashboard restores eligibility for the next scheduled run.
  * 0 turns this off (the schedule then polls whether or not anyone is there).
  */
 const ACTIVE_KEY = "live:active";
@@ -105,17 +107,21 @@ export async function siteIsIdle() {
   }
 }
 
-/** "These members have a dashboard open." One write for all of them, so the cost does not grow with how many are watching. */
-export async function markWatching(userIds: string[]) {
-  if (userIds.length === 0) return;
-  const entries = Object.fromEntries(userIds.map((id) => [watchingField(id), encodeState("1", 150)]));
+/** Keep a visible member eligible for the worker across two one-minute heartbeats. */
+export async function markWatching(userId: string) {
   const redis = getStateRedis();
   if (!redis) {
-    for (const [field, value] of Object.entries(entries)) memory.set(field, value);
+    if (!livePollSigningKeysConfigured) return;
+    // The worker may run in another process. Concurrent heartbeats update this row at most once a minute.
+    const now = Date.now();
+    await prisma.user.updateMany({
+      where: { id: userId, lastActive: { lte: new Date(now - 60_000) } },
+      data: { lastActive: new Date(now) },
+    });
     return;
   }
   try {
-    await redis.hset(POLL_STATE_KEY, entries);
+    await redis.hset(POLL_STATE_KEY, { [watchingField(userId)]: encodeState("1", WATCHING_SECONDS) });
   } catch (error) {
     console.error("Could not record the open dashboards:", error);
   }
@@ -128,7 +134,6 @@ export class PollState {
   private asked = new Set<string>();
   private writes = new Map<string, string>();
   private deletes = new Set<string>();
-  private stale: string[] = [];
 
   /**
    * Reads the notes of these kinds for these members, and nothing else. A note that is not there (or has run out) simply reads as nothing. If
@@ -152,8 +157,7 @@ export class PollState {
       // What this run has already decided wins over what was on file.
       if (this.writes.has(field) || this.deletes.has(field)) return;
       const live = decode(raw, now);
-      if (live === null) this.stale.push(field);
-      else this.fields.set(field, live);
+      if (live !== null) this.fields.set(field, live);
     };
 
     const redis = getStateRedis();
@@ -193,9 +197,9 @@ export class PollState {
     this.deletes.add(field);
   }
 
-  /** Saves everything this run learned in one write (and clears out hints that have run out). A failure is only logged: the hints are not worth failing a run over. */
+  /** Saves everything this run learned in one write. A failure is only logged: the hints are not worth failing a run over. */
   async flush() {
-    const remove = [...new Set([...this.deletes, ...this.stale])];
+    const remove = [...this.deletes];
     if (this.writes.size === 0 && remove.length === 0) return;
 
     try {
@@ -211,7 +215,6 @@ export class PollState {
       }
       this.writes.clear();
       this.deletes.clear();
-      this.stale = [];
     } catch (error) {
       console.error("Could not save the live poll's notes, the next run will redo some checks:", error);
     }
@@ -226,11 +229,19 @@ export class PollState {
     const now = Date.now();
     const raw = redis ? await redis.hgetall<Record<string, unknown>>(POLL_STATE_KEY) : Object.fromEntries(memory);
     const entries = Object.entries(raw ?? {});
-    const expired = entries.filter(([, value]) => decode(value, now) === null).map(([field]) => field);
-
-    if (!redis) for (const field of expired) memory.delete(field);
-    else for (const part of chunks(expired, FIELDS_PER_COMMAND)) await redis.hdel(POLL_STATE_KEY, ...part);
-
-    return { notes: entries.length, removed: expired.length };
+    const expired = entries.filter(([, value]) => decode(value, now) === null);
+    let removed = 0;
+    if (redis) {
+      // Skip notes renewed during the scan. A heartbeat can still race HDEL and will restore presence on its next tick.
+      for (const part of chunks(expired, FIELDS_PER_COMMAND)) {
+        const names = part.map(([name]) => name);
+        const current = await redis.hmget<Record<string, unknown>>(POLL_STATE_KEY, ...names);
+        const stale = names.filter((name) => current?.[name] === raw?.[name]);
+        if (stale.length) removed += await redis.hdel(POLL_STATE_KEY, ...stale);
+      }
+    } else {
+      for (const [field] of expired) if (memory.delete(field)) removed++;
+    }
+    return { notes: entries.length, removed };
   }
 }

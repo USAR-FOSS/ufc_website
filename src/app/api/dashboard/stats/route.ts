@@ -1,13 +1,14 @@
 import type { NextRequest } from "next/server";
-import { getOrSetCached } from "@/server/cache/cache";
+import { dashboardVersion, getOrSetCached } from "@/server/cache/cache";
 import { requireSession } from "@/server/auth/session";
 import { prisma } from "@/server/db/prisma";
 import { notExpired } from "@/server/features/activity/retention";
-import { json, notFound, withApiErrorHandling } from "@/server/http/api";
+import { versionedJson, notFound, withApiErrorHandling } from "@/server/http/api";
 
 export const GET = withApiErrorHandling(async (request: NextRequest) => {
   const session = await requireSession(request);
-  const payload = await getOrSetCached("dashboard", `stats:${session.userId}`, 30, async () => {
+  const version = dashboardVersion(request);
+  const payload = await getOrSetCached("dashboard", `stats:${session.userId}`, 30, version, async () => {
     const [user, recentActivity, memberCount] = await Promise.all([
       prisma.user.findUnique({
         where: { id: session.userId },
@@ -67,7 +68,7 @@ export const GET = withApiErrorHandling(async (request: NextRequest) => {
     };
   });
 
-  return json(payload);
+  return versionedJson(payload.value, payload.version);
 });
 
 function timeAgo(date: Date) {

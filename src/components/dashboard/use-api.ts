@@ -1,8 +1,65 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 
-type Settled<T> = { key: string; data: T | null; error: string | null };
+import { handleDashboardSession, retryAfter, useDashboardPolling } from "./dashboard-polling";
+import type { CacheNamespace } from "@/server/cache/cache";
+
+const MINUTE = 60_000;
+
+type Settled<T> = {
+  key: string;
+  quiet: number;
+  data: T | null;
+  error: string | null;
+  version?: number;
+  started: number;
+  received?: number;
+  failures: number;
+  retryAt: number;
+};
+
+function nextRetry(status: number, failures: number, started: number, serverDelay: number) {
+  if (status >= 400 && status < 500 && status !== 408 && status !== 429) return Infinity;
+  const delay = Math.min(15, 2 ** (failures - 1)) * MINUTE;
+  // Allow a second of jitter between the version check and the widget request it triggers.
+  return Math.max(started + delay - 1000, serverDelay);
+}
+
+interface Options {
+  namespace?: CacheNamespace;
+  fallbackMs?: number;
+  timeoutMs?: number;
+  errorMessage?: string;
+}
+
+/** Bind each dashboard action to the account on screen, including writes between two background checks. */
+export function useDashboardRequest() {
+  const { viewerId } = useDashboardPolling();
+  const lifetime = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => controller.abort();
+  }, [viewerId]);
+
+  return useCallback(
+    async (url: string, options: RequestInit = {}) => {
+      const scope = lifetime.current?.signal;
+      if (!viewerId || !scope) throw new Error("Dashboard account unavailable");
+      scope.throwIfAborted();
+      // Navigation can discard a read. A submitted write must be allowed to finish.
+      const read = /^(GET|HEAD)$/i.test(options.method ?? "GET");
+      const signal = options.signal ?? (read ? scope : undefined);
+      const headers = new Headers(options.headers);
+      headers.set("X-Dashboard-Viewer", viewerId);
+      const response = await fetch(url, { ...options, headers, signal });
+      if (!scope.aborted) await handleDashboardSession(response, signal ?? scope);
+      return response;
+    },
+    [viewerId],
+  );
+}
 
 /**
  * Loads JSON from `url` (pass `null` to stay idle) and keeps the page's state honest:
@@ -11,15 +68,29 @@ type Settled<T> = { key: string; data: T | null; error: string | null };
  *  - `refresh()` re-fetches quietly and keeps showing the old data, `reload()` re-fetches and shows the loader again.
  * `data` is the last successful answer for the current url, and `null` while loading or after a failure.
  */
-export function useApi<T>(url: string | null, { timeoutMs = 20_000, errorMessage = "Something went wrong. Please try again." } = {}) {
+export function useApi<T>(
+  url: string | null,
+  { namespace, fallbackMs = 5 * MINUTE, timeoutMs = 20_000, errorMessage = "Something went wrong. Please try again." }: Options = {},
+) {
+  const { active, snapshot } = useDashboardPolling();
+  const request = useDashboardRequest();
   const [settled, setSettled] = useState<Settled<T> | null>(null);
   const [nonce, setNonce] = useState(0); // reload(): part of the key, so the loader shows
   const [quiet, setQuiet] = useState(0); // refresh(): not part of the key, so it doesn't
 
   const key = url === null ? "" : `${url}#${nonce}`;
 
+  const current = settled?.key === key ? settled : null;
+  const reload = useCallback(() => setNonce((n) => n + 1), []);
+  const refresh = useCallback(() => setQuiet((n) => n + 1), []);
+  const latestSnapshot = useEffectEvent(() => snapshot);
+  const sampled = useRef<typeof snapshot>(undefined);
+
   useEffect(() => {
     if (url === null) return;
+    const started = Date.now();
+    sampled.current = latestSnapshot();
+    const hint = namespace ? sampled.current?.versions[namespace] : undefined;
     const controller = new AbortController();
     let timedOut = false;
     const timer = window.setTimeout(() => {
@@ -27,45 +98,69 @@ export function useApi<T>(url: string | null, { timeoutMs = 20_000, errorMessage
       controller.abort();
     }, timeoutMs);
 
-    fetch(url, { signal: controller.signal })
-      .then(async (res) => {
-        if (
-          res.status === 401 &&
-          (
-            (await res
-              .clone()
-              .json()
-              .catch(() => null)) as { code?: string } | null
-          )?.code === "reauth"
-        ) {
-          // Their GitHub connection ran out and could not be renewed: the site signs them out, and this is where they sign back in. A full page
-          // load on purpose, so the signed out cookie is picked up and nothing from the old session lingers in the page.
-          // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-          window.location.assign("/login?reauth=1");
+    async function load(path: string) {
+      let response: Response | undefined;
+      try {
+        response = await request(path, {
+          signal: controller.signal,
+          headers: hint === undefined ? undefined : { "X-Dashboard-Version": String(hint) },
+        });
+        if (!response.ok) throw new Error(`Request failed (${response.status})`);
+        const data = (await response.json()) as T;
+        const header = response.headers.get("X-Dashboard-Version");
+        const version = header === null ? undefined : Number(header);
+        if (!controller.signal.aborted) {
+          setSettled({ key, quiet, started, received: Date.now(), data, error: null, version, failures: 0, retryAt: 0 });
         }
-        if (!res.ok) throw new Error(`Request failed (${res.status})`);
-        return res.json() as Promise<T>;
-      })
-      .then((data) => setSettled({ key, data, error: null }))
-      .catch((err: unknown) => {
-        if (controller.signal.aborted && !timedOut) return; // we aborted it ourselves (a newer request took over): nothing to report
-        console.error(`Error fetching ${url}:`, err);
+      } catch (err) {
+        if (controller.signal.aborted && !timedOut) return;
+        console.error(`Error fetching ${path}:`, err);
         const message = timedOut ? "That took too long. Please try again." : errorMessage;
-        // A background refresh that fails shouldn't wipe a list that's already on screen.
-        setSettled((prev) => (prev && prev.key === key && prev.data ? prev : { key, data: null, error: message }));
-      })
-      .finally(() => window.clearTimeout(timer));
-
+        const status = response?.status ?? 0;
+        const serverDelay = retryAfter(response);
+        setSettled((prev) => {
+          const previous = prev?.key === key ? prev : null;
+          const failures = (previous?.failures ?? 0) + 1;
+          const data = previous?.data ?? null;
+          return {
+            key,
+            quiet,
+            started,
+            data,
+            error: data === null ? message : null,
+            failures,
+            retryAt: nextRetry(status, failures, started, serverDelay),
+          };
+        });
+      } finally {
+        window.clearTimeout(timer);
+      }
+    }
+    void load(url);
     return () => {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [url, key, quiet, timeoutMs, errorMessage]);
+  }, [url, key, quiet, timeoutMs, errorMessage, request, namespace]);
 
-  const reload = useCallback(() => setNonce((n) => n + 1), []);
-  const refresh = useCallback(() => setQuiet((n) => n + 1), []);
+  useEffect(() => {
+    // Never interrupt the initial load or an in-flight refresh. Compare the version returned with the data when it arrives.
+    if (!active || !namespace || !snapshot || snapshot === sampled.current || !current || current.quiet !== quiet) return;
+    const { checkedAt, versions } = snapshot;
+    const version = versions[namespace];
+    if (current.failures) {
+      if (checkedAt < current.retryAt) return;
+    } else if (version === undefined || current.version === undefined) {
+      if (checkedAt - current.started < fallbackMs - 1000) return;
+    } else {
+      // A lower counter seen during the read can be an older sample. A later one means the counter reset.
+      if (version === current.version || (version < current.version && checkedAt <= (current.received ?? current.started))) return;
+    }
+    // Let navigation or a manual refresh in this turn cancel the queued background read.
+    const timer = window.setTimeout(refresh, 0);
+    return () => window.clearTimeout(timer);
+  }, [active, namespace, snapshot, current, quiet, fallbackMs, refresh]);
 
-  const current = settled && settled.key === key ? settled : null;
   // While a quiet refresh is in flight we keep showing the last answer for this key.
   return {
     data: current?.data ?? null,
@@ -73,86 +168,6 @@ export function useApi<T>(url: string | null, { timeoutMs = 20_000, errorMessage
     loading: url !== null && current === null,
     reload,
     refresh,
+    canPoll: !current?.failures && current?.quiet === quiet,
   };
-}
-
-/**
- * One live connection per browser tab, shared by everything on the page that wants to know when data changes. (Before this, every card opened
- * its own, and each one polled our cache every few seconds.) The server announces the version of each kind of data whenever any of them
- * moves, and a listener is told only when the version of the thing it watches is different from last time.
- */
-type Listener = { key: string; call: () => void };
-const listeners = new Set<Listener>();
-let source: EventSource | null = null;
-let lastVersions: Record<string, number | undefined> | null = null;
-
-/**
- * A tab nobody is looking at does not need live updates, and holding the connection open costs the server a check every few seconds. So after
- * half a minute hidden the connection is dropped, and it comes back the moment the tab does. The versions seen before are kept, so coming back
- * refreshes only what actually changed meanwhile.
- */
-const HIDDEN_GRACE_MS = 30_000;
-let hiddenTimer: ReturnType<typeof setTimeout> | null = null;
-let watchingVisibility = false;
-
-function watchVisibility() {
-  if (watchingVisibility || typeof document === "undefined") return;
-  watchingVisibility = true;
-  document.addEventListener("visibilitychange", () => {
-    if (hiddenTimer) clearTimeout(hiddenTimer);
-    hiddenTimer = null;
-    if (document.hidden) {
-      hiddenTimer = setTimeout(() => {
-        source?.close();
-        source = null;
-      }, HIDDEN_GRACE_MS);
-    } else if (listeners.size > 0) {
-      openStream();
-    }
-  });
-}
-
-function openStream() {
-  watchVisibility();
-  if (source) return;
-  source = new EventSource("/api/stream/dashboard");
-  source.addEventListener("versions", (event) => {
-    const payload = JSON.parse((event as MessageEvent<string>).data) as { versions?: Record<string, number | undefined> };
-    const next = payload.versions ?? {};
-    const before = lastVersions;
-    lastVersions = next;
-    for (const listener of listeners) {
-      // The very first message says "here is where things stand", so everything looks again once, in case something changed while the page was
-      // loading. After that, only what actually changed.
-      if (next[listener.key] !== undefined && (!before || before[listener.key] !== next[listener.key])) listener.call();
-    }
-  });
-}
-
-function closeStreamIfUnused() {
-  if (listeners.size > 0 || !source) return;
-  source.close();
-  source = null;
-  lastVersions = null;
-}
-
-/**
- * Calls `onChange` whenever the server says the data behind `key` has changed (a live update over server-sent events), so a page updates
- * by itself without being reloaded. Pass a stable callback, such as the `refresh` from `useApi`.
- */
-export function useVersionStream(key: string, onChange: () => void) {
-  const latest = useRef(onChange);
-  useEffect(() => {
-    latest.current = onChange;
-  }, [onChange]);
-
-  useEffect(() => {
-    const listener: Listener = { key, call: () => latest.current() };
-    listeners.add(listener);
-    openStream();
-    return () => {
-      listeners.delete(listener);
-      closeStreamIfUnused();
-    };
-  }, [key]);
 }

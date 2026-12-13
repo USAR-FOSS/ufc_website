@@ -1,16 +1,17 @@
 import type { NextRequest } from "next/server";
-import { getOrSetCached } from "@/server/cache/cache";
+import { dashboardVersion, getOrSetCached } from "@/server/cache/cache";
 import { requireSession } from "@/server/auth/session";
 import { prisma } from "@/server/db/prisma";
 import { notExpired } from "@/server/features/activity/retention";
-import { json, withApiErrorHandling } from "@/server/http/api";
+import { versionedJson, withApiErrorHandling } from "@/server/http/api";
 
 export const GET = withApiErrorHandling(async (request: NextRequest) => {
   const session = await requireSession(request);
+  const version = dashboardVersion(request);
   const { searchParams } = new URL(request.url);
   const limit = Math.min(Math.max(Number(searchParams.get("limit")) || 10, 1), 50);
   const offset = Math.max(Number(searchParams.get("offset")) || 0, 0);
-  const payload = await getOrSetCached("activity-feed", `user:${session.userId}:${limit}:${offset}`, 30, async () => {
+  const payload = await getOrSetCached("activity-feed", `user:${session.userId}:${limit}:${offset}`, 30, version, async () => {
     // Hide GitHub and LeetCode activity that has expired, even if the cleanup has not got to it yet. Event activity always shows.
     const where = { userId: session.userId, ...notExpired() };
     const [activities, total] = await Promise.all([
@@ -44,7 +45,7 @@ export const GET = withApiErrorHandling(async (request: NextRequest) => {
     };
   });
 
-  return json(payload);
+  return versionedJson(payload.value, payload.version);
 });
 
 function timeAgo(date: Date) {

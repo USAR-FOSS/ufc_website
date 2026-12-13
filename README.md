@@ -88,6 +88,9 @@ npx @upstash/qstash-cli dev
 
 Set `NEXTAUTH_URL=http://localhost:3000` too, then restart `npm run dev`. Without QStash everything else still works.
 
+To run the dashboard polling browser tests, install Chromium once with `npx playwright install chromium`, then run `npm run build` and
+`npm run test:dashboard`. The suite starts a local production server and supplies test sessions and dashboard data.
+
 ### Useful commands
 
 | Command                 | What it does                                                                       |

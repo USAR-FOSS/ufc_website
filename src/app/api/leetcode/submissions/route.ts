@@ -1,8 +1,8 @@
 import type { NextRequest } from "next/server";
-import { getOrSetCached } from "@/server/cache/cache";
+import { dashboardVersion, getOrSetCached } from "@/server/cache/cache";
 import { requireSession } from "@/server/auth/session";
 import { prisma } from "@/server/db/prisma";
-import { badRequest, json, withApiErrorHandling } from "@/server/http/api";
+import { badRequest, versionedJson, withApiErrorHandling } from "@/server/http/api";
 import { enforceRateLimit } from "@/server/security/rate-limit";
 
 const QUERY = `
@@ -62,9 +62,14 @@ export const GET = withApiErrorHandling(async (request: NextRequest) => {
   const linked = await prisma.user.findUnique({ where: { id: session.userId }, select: { leetcodeUsername: true } });
   if (!linked?.leetcodeUsername) throw badRequest("Link your LeetCode account in Settings first.");
 
-  const calendar = await getOrSetCached<Calendar>("dashboard", `leetcode-calendar:${linked.leetcodeUsername.toLowerCase()}`, 600, () =>
-    fetchCalendar(linked.leetcodeUsername!),
+  const version = dashboardVersion(request);
+  const calendar = await getOrSetCached<Calendar>(
+    "dashboard",
+    `leetcode-calendar:${linked.leetcodeUsername.toLowerCase()}`,
+    600,
+    version,
+    () => fetchCalendar(linked.leetcodeUsername!),
   );
 
-  return json({ success: true, ...calendar });
+  return versionedJson({ success: true, ...calendar.value }, calendar.version);
 });
