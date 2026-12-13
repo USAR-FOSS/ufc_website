@@ -88,7 +88,14 @@ export function createTokenService(deps: TokenDeps) {
   };
 
   async function renewing(row: TokenRow): Promise<TokenResult> {
-    const release = await deps.lock(row.id);
+    let release: (() => Promise<void>) | null;
+    try {
+      release = await deps.lock(row.id);
+    } catch (error) {
+      // A Redis lock failure is not lock contention: fail fast as retry instead of stalling 4s and polling the DB 10 times.
+      console.error("Could not take the token renewal lock:", error);
+      return { token: null, reason: "retry" };
+    }
 
     if (!release) {
       // Someone else is renewing this member's token. Wait for them rather than spending the refresh token a second time.
@@ -245,14 +252,8 @@ const realDeps: TokenDeps = {
       memoryLocks.add(key);
       return async () => void memoryLocks.delete(key);
     }
-    try {
-      if ((await redis.set(key, "1", { nx: true, ex: 30 })) !== "OK") return null;
-      return async () => void (await redis.del(key).catch(() => 0));
-    } catch (error) {
-      // Without the lock we cannot be sure two servers will not renew at once, so back off and let the next try sort it out.
-      console.error("Could not take the token renewal lock:", error);
-      return null;
-    }
+    if ((await redis.set(key, "1", { nx: true, ex: 30 })) !== "OK") return null;
+    return async () => void (await redis.del(key).catch(() => 0));
   },
 
   wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
