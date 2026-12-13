@@ -17,6 +17,5 @@ declare module "next-auth/jwt" {
     role?: string;
     githubUsername?: string;
     leetcodeUsername?: string;
-    githubAccessToken?: string;
   }
 }
