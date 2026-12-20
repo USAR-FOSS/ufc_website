@@ -1,4 +1,5 @@
 import "server-only";
+import { enqueueBatchedJobs, RECONCILE_BATCH_SIZE, type BatchQueueClient, type EnqueueBatchesResult } from "./batch";
 import { jobUrl, queue } from "./queue";
 
 export type GitHubSyncReason = "login" | "recheck" | "scheduled" | "webhook";
@@ -23,4 +24,22 @@ export async function enqueueGitHubSync(userId: string, reason: GitHubSyncReason
   });
 
   return result.messageId;
+}
+
+/** Queues staggered batched GitHub sync jobs so daily reconciliation avoids one HTTP delivery per member. */
+export async function enqueueGitHubSyncBatches(
+  userIds: readonly string[],
+  reason: GitHubSyncReason = "scheduled",
+  options: { batchSize?: number; nowMs?: number; queue?: BatchQueueClient | null; url?: string | null } = {},
+): Promise<EnqueueBatchesResult> {
+  return enqueueBatchedJobs({
+    queue: options.queue !== undefined ? options.queue : queue,
+    url: options.url !== undefined ? options.url : jobUrl("/api/jobs/github-sync"),
+    userIds,
+    reason,
+    prefix: "github-sync",
+    batchSize: options.batchSize ?? RECONCILE_BATCH_SIZE,
+    nowMs: options.nowMs,
+    missingConfigWarning: "GitHub sync queue is not configured; skipping asynchronous sync.",
+  });
 }
