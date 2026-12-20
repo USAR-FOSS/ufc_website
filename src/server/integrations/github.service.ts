@@ -123,6 +123,121 @@ const contributionLevel = (count: number) => {
   return 4;
 };
 
+const DEFAULT_GITHUB_TIMEOUT_MS = 10_000;
+
+/** Wraps global fetch so every Octokit request gets a fresh per-request timeout signal. */
+export function createTimedGitHubFetch(timeoutMs = DEFAULT_GITHUB_TIMEOUT_MS): typeof fetch {
+  return (input, init) => {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+    return globalThis.fetch(input, { ...init, signal });
+  };
+}
+
+interface SnapshotLanguageNode {
+  languages?: {
+    edges?: Array<{ size?: number; node?: { name?: string | null } | null } | null> | null;
+  } | null;
+}
+
+interface SnapshotGraphQLResponse {
+  user?: {
+    login?: string;
+    name?: string | null;
+    avatarUrl?: string;
+    bio?: string | null;
+    location?: string | null;
+    websiteUrl?: string | null;
+    company?: string | null;
+    createdAt?: string;
+    updatedAt?: string;
+    followers?: { totalCount?: number };
+    following?: { totalCount?: number };
+    publicRepos?: { totalCount?: number };
+    recentRepos?: { nodes?: Array<SnapshotLanguageNode | null> | null };
+    contributionsCollection?: {
+      contributionCalendar?: {
+        totalContributions?: number;
+        weeks?: Array<{ contributionDays?: Array<{ date: string; contributionCount: number }> }>;
+      };
+    };
+    recentCommits?: {
+      commitContributionsByRepository?: Array<{ repository?: { nameWithOwner?: string } | null }>;
+    };
+  } | null;
+  prs?: { issueCount?: number };
+  issues?: { issueCount?: number };
+}
+
+const SNAPSHOT_QUERY = `
+  query($username: String!, $since: DateTime!, $prsQuery: String!, $issuesQuery: String!) {
+    user(login: $username) {
+      login
+      name
+      avatarUrl
+      bio
+      location
+      websiteUrl
+      company
+      createdAt
+      updatedAt
+      followers { totalCount }
+      following { totalCount }
+      publicRepos: repositories(privacy: PUBLIC) { totalCount }
+      recentRepos: repositories(
+        first: 20
+        orderBy: { field: UPDATED_AT, direction: DESC }
+        ownerAffiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER]
+      ) {
+        nodes {
+          languages(first: 10, orderBy: { field: SIZE, direction: DESC }) {
+            edges {
+              size
+              node { name }
+            }
+          }
+        }
+      }
+      contributionsCollection {
+        contributionCalendar {
+          totalContributions
+          weeks {
+            contributionDays {
+              date
+              contributionCount
+            }
+          }
+        }
+      }
+      recentCommits: contributionsCollection(from: $since) {
+        commitContributionsByRepository(maxRepositories: 25) {
+          repository { nameWithOwner }
+        }
+      }
+    }
+    prs: search(type: ISSUE, query: $prsQuery, first: 1) { issueCount }
+    issues: search(type: ISSUE, query: $issuesQuery, first: 1) { issueCount }
+  }
+`;
+
+const languagesFromGraphQL = (nodes: Array<SnapshotLanguageNode | null> | null | undefined): Record<string, number> => {
+  const languages: Record<string, number> = {};
+  let totalBytes = 0;
+
+  for (const repo of nodes ?? []) {
+    for (const edge of repo?.languages?.edges ?? []) {
+      const name = edge?.node?.name;
+      const size = edge?.size ?? 0;
+      if (!name || size <= 0) continue;
+      languages[name] = (languages[name] || 0) + size;
+      totalBytes += size;
+    }
+  }
+
+  if (totalBytes === 0) return {};
+  return Object.fromEntries(Object.entries(languages).map(([language, bytes]) => [language, Math.round((bytes / totalBytes) * 100)]));
+};
+
 /**
  * Request-scoped GitHub API client. Each instance is bound to the OAuth token
  * of the user whose request initiated it; no shared credentials or caches exist.
@@ -130,7 +245,7 @@ const contributionLevel = (count: number) => {
 export class GitHubService {
   private readonly octokit: Octokit;
 
-  constructor(accessToken: string) {
+  constructor(accessToken: string, options: { timeoutMs?: number } = {}) {
     if (!accessToken) {
       throw new Error("A GitHub OAuth access token is required.");
     }
@@ -139,6 +254,7 @@ export class GitHubService {
     // That would fill the logs with several lines per member per minute, so request logging is off. Real errors are still logged.
     this.octokit = new Octokit({
       auth: accessToken,
+      request: { fetch: createTimedGitHubFetch(options.timeoutMs) },
       log: {
         debug: () => undefined,
         info: () => undefined,
@@ -267,7 +383,20 @@ export class GitHubService {
   async getTopLanguages(username: string, repositories?: GitHubRepoStats[]): Promise<Record<string, number>> {
     const languages: Record<string, number> = {};
     let totalBytes = 0;
-    const repos = repositories ?? (await this.getUserRepositories(username));
+    const repos =
+      repositories ??
+      (
+        await this.octokit.rest.repos.listForUser({
+          username,
+          type: "all",
+          sort: "updated",
+          per_page: 20,
+          page: 1,
+        })
+      ).data.map((repository) => ({
+        name: repository.name,
+        owner: repository.owner?.login || username,
+      }));
 
     const results = await Promise.allSettled(
       repos.slice(0, 20).map(async (repository) => {
@@ -297,18 +426,30 @@ export class GitHubService {
     return Object.fromEntries(Object.entries(languages).map(([language, bytes]) => [language, Math.round((bytes / totalBytes) * 100)]));
   }
 
-  async getRecentActivity(username: string): Promise<GitHubActivity[]> {
+  private async fetchPublicEvents(username: string) {
     try {
       const { data } = await this.octokit.rest.activity.listPublicEventsForUser({
         username,
         per_page: 50,
       });
-      const cutoff = Date.now() - 36 * 60 * 60 * 1000;
+      return data;
+    } catch (error) {
+      console.error(`Error fetching GitHub activity for ${username}:`, error);
+      return [];
+    }
+  }
 
-      const candidates = data.flatMap<GitHubActivityCandidate>((event) => {
+  private async buildRecentActivity(
+    username: string,
+    cutoffMs: number,
+    events: Awaited<ReturnType<GitHubService["fetchPublicEvents"]>>,
+    preloadedCommitRepos?: string[],
+  ): Promise<GitHubActivity[]> {
+    try {
+      const candidates = events.flatMap<GitHubActivityCandidate>((event) => {
         const date = event.created_at || new Date().toISOString();
 
-        if (new Date(date).getTime() < cutoff) {
+        if (new Date(date).getTime() < cutoffMs) {
           return [];
         }
 
@@ -335,24 +476,24 @@ export class GitHubService {
       });
 
       const messageLookups = new Map<string, Promise<string>>();
-      const enriched = await runWithConcurrency(candidates, 6, async (activity) => {
-        const lookupKey = this.activityLookupKey(activity);
-        let message = messageLookups.get(lookupKey);
+      const sinceIso = new Date(cutoffMs).toISOString();
+      const [enriched, commits] = await Promise.all([
+        runWithConcurrency(candidates, 6, async (activity) => {
+          const lookupKey = this.activityLookupKey(activity);
+          let message = messageLookups.get(lookupKey);
 
-        if (!message) {
-          message = this.resolveActivityMessage(activity);
-          messageLookups.set(lookupKey, message);
-        }
+          if (!message) {
+            message = this.resolveActivityMessage(activity);
+            messageLookups.set(lookupKey, message);
+          }
 
-        const result = { ...activity } as Omit<typeof activity, "payload"> & { payload?: unknown };
-        delete result.payload; // the raw GitHub payload is large and the client only needs the message
-        return { ...result, message: await message };
-      });
-
-      // GitHub's events feed can run a long way behind (half an hour or more), but the commits themselves are available at once. So the commits
-      // made in the window are read directly, and the two views are merged. A push and its newest commit are the same item (same sha).
-      const sinceIso = new Date(cutoff).toISOString();
-      const commits = await this.getRecentCommits(username, [...new Set(candidates.map((c) => c.repo))], sinceIso);
+          const result = { ...activity } as Omit<typeof activity, "payload"> & { payload?: unknown };
+          delete result.payload; // the raw GitHub payload is large and the client only needs the message
+          return { ...result, message: await message };
+        }),
+        // GitHub's events feed can run a long way behind (half an hour or more), but the commits themselves are available at once.
+        this.getRecentCommits(username, [...new Set(candidates.map((c) => c.repo))], sinceIso, preloadedCommitRepos),
+      ]);
 
       const merged = new Map<string, GitHubActivity>();
       for (const activity of enriched) {
@@ -370,33 +511,46 @@ export class GitHubService {
     }
   }
 
+  async getRecentActivity(username: string): Promise<GitHubActivity[]> {
+    const cutoff = Date.now() - 36 * 60 * 60 * 1000;
+    const events = await this.fetchPublicEvents(username);
+    return this.buildRecentActivity(username, cutoff, events);
+  }
+
   /**
    * The member's own commits since `sinceIso`, read straight from the repositories. Which repositories: the ones GitHub says they committed
    * to in the window (this includes organisation repos), plus any the events feed already mentioned. Commits to branches other than the
    * default one are not listed here, so the events feed still covers those.
    */
-  private async getRecentCommits(username: string, knownRepos: string[], sinceIso: string): Promise<GitHubActivity[]> {
+  private async getRecentCommits(
+    username: string,
+    knownRepos: string[],
+    sinceIso: string,
+    preloadedCommitRepos?: string[],
+  ): Promise<GitHubActivity[]> {
     try {
-      let fromContributions: string[] = [];
-      try {
-        const data = await this.octokit.graphql<{
-          user?: {
-            contributionsCollection?: { commitContributionsByRepository?: Array<{ repository: { nameWithOwner: string } }> };
-          } | null;
-        }>(
-          `query($login: String!, $from: DateTime!) {
-            user(login: $login) {
-              contributionsCollection(from: $from) {
-                commitContributionsByRepository(maxRepositories: 25) { repository { nameWithOwner } }
+      let fromContributions = preloadedCommitRepos ?? [];
+      if (preloadedCommitRepos === undefined) {
+        try {
+          const data = await this.octokit.graphql<{
+            user?: {
+              contributionsCollection?: { commitContributionsByRepository?: Array<{ repository: { nameWithOwner: string } }> };
+            } | null;
+          }>(
+            `query($login: String!, $from: DateTime!) {
+              user(login: $login) {
+                contributionsCollection(from: $from) {
+                  commitContributionsByRepository(maxRepositories: 25) { repository { nameWithOwner } }
+                }
               }
-            }
-          }`,
-          { login: username, from: sinceIso },
-        );
-        fromContributions =
-          data.user?.contributionsCollection?.commitContributionsByRepository?.map((r) => r.repository.nameWithOwner) ?? [];
-      } catch (error) {
-        console.warn(`Could not list recent commit repositories for ${username}:`, error);
+            }`,
+            { login: username, from: sinceIso },
+          );
+          fromContributions =
+            data.user?.contributionsCollection?.commitContributionsByRepository?.map((r) => r.repository.nameWithOwner) ?? [];
+        } catch (error) {
+          console.warn(`Could not list recent commit repositories for ${username}:`, error);
+        }
       }
 
       const repos = [...new Set([...fromContributions, ...knownRepos])].filter((name) => name.includes("/")).slice(0, 12);
@@ -482,45 +636,8 @@ export class GitHubService {
   }
 
   async getUserContributions(username: string): Promise<GitHubContributionStats> {
-    const [repositories, calendar, recentActivity] = await Promise.all([
-      this.getUserRepositories(username),
-      this.getContributionCalendar(username),
-      this.getRecentActivity(username),
-    ]);
-    const languages = await this.getTopLanguages(username, repositories);
-    const countIssues = async (searchQuery: string) => {
-      try {
-        const data = await this.octokit.graphql<{ search?: { issueCount?: number } }>(
-          `
-          query($searchQuery: String!) {
-            search(type: ISSUE, query: $searchQuery, first: 1) {
-              issueCount
-            }
-          }
-        `,
-          { searchQuery },
-        );
-        return data.search?.issueCount || 0;
-      } catch (error) {
-        // Not zero: a failed search is not "no pull requests", and saving it as one dropped the member down the leaderboard until the next sync.
-        console.error(`Error fetching GitHub search count for ${username}:`, error);
-        throw error;
-      }
-    };
-    const [totalPRs, totalIssues] = await Promise.all([
-      countIssues(`author:${username} is:pr`),
-      countIssues(`author:${username} is:issue`),
-    ]);
-
-    return {
-      totalCommits: calendar.totalContributions,
-      totalPRs,
-      totalIssues,
-      totalReviews: 0,
-      languages,
-      contributionCalendar: calendar.contributions,
-      recentActivity,
-    };
+    const { contributions } = await this.fetchUserSnapshot(username);
+    return contributions;
   }
 
   async getBatchUserActivities(
@@ -603,12 +720,72 @@ export class GitHubService {
     return { commits: contributions, pullRequests: data.prs.issueCount, issues: data.issues.issueCount, events: latest };
   }
 
-  async fetchUserSnapshot(githubUsername: string) {
-    const [profile, contributions] = await Promise.all([this.getUserProfile(githubUsername), this.getUserContributions(githubUsername)]);
+  async fetchUserSnapshot(githubUsername: string): Promise<{ profile: GitHubUserStats; contributions: GitHubContributionStats }> {
+    const cutoff = Date.now() - 36 * 60 * 60 * 1000;
+    const sinceIso = new Date(cutoff).toISOString();
 
-    if (!profile) {
+    const [snapshotData, publicEvents] = await Promise.all([
+      this.octokit.graphql<SnapshotGraphQLResponse>(SNAPSHOT_QUERY, {
+        username: githubUsername,
+        since: sinceIso,
+        prsQuery: `author:${githubUsername} is:pr`,
+        issuesQuery: `author:${githubUsername} is:issue`,
+      }),
+      this.fetchPublicEvents(githubUsername),
+    ]);
+
+    const user = snapshotData.user;
+    if (!user?.login) {
       throw new Error(`GitHub profile not found for ${githubUsername}`);
     }
+
+    const calendar = user.contributionsCollection?.contributionCalendar;
+    const totalPRs = snapshotData.prs?.issueCount;
+    const totalIssues = snapshotData.issues?.issueCount;
+    if (!calendar || totalPRs === undefined || totalIssues === undefined) {
+      throw new Error(`Incomplete GitHub contribution snapshot for ${githubUsername}`);
+    }
+
+    const commitRepos =
+      user.recentCommits?.commitContributionsByRepository
+        ?.map((item) => item.repository?.nameWithOwner)
+        .filter((name): name is string => Boolean(name)) ?? [];
+
+    const recentActivity = await this.buildRecentActivity(githubUsername, cutoff, publicEvents, commitRepos);
+
+    const profile: GitHubUserStats = {
+      username: user.login,
+      name: user.name || user.login,
+      avatar_url: user.avatarUrl ?? "",
+      public_repos: user.publicRepos?.totalCount ?? 0,
+      followers: user.followers?.totalCount ?? 0,
+      following: user.following?.totalCount ?? 0,
+      created_at: user.createdAt ?? new Date().toISOString(),
+      updated_at: user.updatedAt ?? new Date().toISOString(),
+      bio: user.bio ?? null,
+      location: user.location ?? null,
+      blog: user.websiteUrl ?? null,
+      company: user.company ?? null,
+    };
+
+    const contributionCalendar =
+      calendar.weeks
+        ?.flatMap((week) => week.contributionDays || [])
+        .map((day) => ({
+          date: day.date,
+          count: day.contributionCount,
+          level: contributionLevel(day.contributionCount),
+        })) ?? [];
+
+    const contributions: GitHubContributionStats = {
+      totalCommits: calendar.totalContributions || 0,
+      totalPRs,
+      totalIssues,
+      totalReviews: 0,
+      languages: languagesFromGraphQL(user.recentRepos?.nodes),
+      contributionCalendar,
+      recentActivity,
+    };
 
     return { profile, contributions };
   }
@@ -624,4 +801,4 @@ export class GitHubService {
   }
 }
 
-export const createGitHubService = (accessToken: string) => new GitHubService(accessToken);
+export const createGitHubService = (accessToken: string, options?: { timeoutMs?: number }) => new GitHubService(accessToken, options);
