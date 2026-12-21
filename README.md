@@ -32,7 +32,7 @@ The site is not a brochure with a list of features. It tries to explain the club
 | Premise        | The four freedoms of free software (run, study, share, improve), numbered 0 to 3 like a programmer would, each one paired with something the club actually does about it.                             |
 | The bazaar     | Eric Raymond's cathedral and bazaar: closed software is built by a few people behind doors, open software by everyone who turns up. And the people who turned up first were never one type of person. |
 | The big tent   | Open source needs designers, writers, hardware people and beginners, not only programmers. Pick what sounds like you.                                                                                 |
-| The log        | A clothesline of the things we have run so far, from Genesis to Build with TRAE, so the history is easy to see.                                                                                       |
+| The log        | A clothesline of every event we have run, starting with Genesis, so the history is easy to see.                                                                                                       |
 | The core leads | The students who keep the community alive, shown as a wall of photos with a short note each.                                                                                                          |
 | The workshop   | The projects the community is proudest of, shown one by one, with who built them and where to find them.                                                                                              |
 | The zoo        | The mascots and logos of the open source world, as stickers you can grab and throw around.                                                                                                            |
@@ -40,13 +40,15 @@ The site is not a brochure with a list of features. It tries to explain the club
 
 **Show, do not only tell.** The design is a scrapbook on purpose. Tape, polaroids, sticky notes and stickers say that this is a club made by people, not a company. Several pieces are interactive, such as the stickers you can drag and the thread that follows you down the About page. They are there to be fun, and the text still works without them.
 
-**Be honest about the size.** We are one year old. The About page tells the story as it happened, including the parts where we were just a few friends with a group chat. The Achievements page says plainly where members have ended up, such as GSoC, FOSS United, DRDO and OWASP.
+**Be honest about the size.** The club was founded in August 2025, and the About page tells the story as it happened, including the parts where we were just a few friends with a group chat. The Achievements page says plainly where members have ended up, such as GSoC, FOSS United, DRDO and OWASP.
 
 **Everyone can find a way in.** Pages end with something a newcomer can do next, whether that is joining the chat, reading about an event or opening a pull request.
 
 ## What is in the site
 
 - **Home, About, Events, Achievements.** The public pages. Each event also has its own page.
+- **FOSS Forge 2.0.** The page for our open source festival, with its schedule and sponsors, at `/foss-forge-2`.
+- **Support us.** The sponsorship page for FOSS Forge 2.0, for companies and people who want to back it, at `/support-us`.
 - **Dashboard.** For members who sign in with GitHub: an overview, a leaderboard, an activity feed, the member list, event proposals and settings.
 
 ## Tech

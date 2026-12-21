@@ -101,6 +101,30 @@ export type Commit = {
  */
 export const COMMITS: Commit[] = [
   {
+    hash: "d35196e",
+    date: "9 Oct 2026",
+    type: "talk",
+    title: "Open Designing",
+    summary: "Muneer S, Design Fellow at FOSS United, on why design matters in open source and where designers fit in.",
+    tags: ["design", "inclusivity", "online"],
+    image: "/event-images/open-designing.webp",
+    imageAlt: "Poster for Open Designing, a talk by Muneer S on design and inclusivity in open source",
+    href: "/events/open-designing",
+    branch: "talks",
+  },
+  {
+    hash: "a3a7e05",
+    date: "5 Oct 2026",
+    type: "talk",
+    title: "Awareness About Open Source",
+    summary: "Siddharth Bansal on open source, digital commons, and the principles we want the club to run on.",
+    tags: ["digital commons", "community", "online"],
+    image: "/event-images/os-awareness.jpeg",
+    imageAlt: "Poster for Awareness About Open Source with Siddharth Bansal, an online webinar on 5th October 2026",
+    href: "/events/open-source-awareness",
+    branch: "talks",
+  },
+  {
     hash: "c0ffee3",
     date: "6 May 2026",
     type: "talk",
