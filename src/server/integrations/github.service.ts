@@ -213,6 +213,37 @@ export class GitHubService {
     }
   }
 
+  /**
+   * Every contribution since the account was made. GitHub's `contributionsCollection` only covers one year (the last, unless told otherwise),
+   * so this asks which years the member has contributions in and adds up one request-sized window per year, all in a single query.
+   */
+  async getLifetimeContributions(username: string): Promise<number> {
+    const years = await this.octokit.graphql<{ user?: { contributionsCollection?: { contributionYears?: number[] } } | null }>(
+      `query($login: String!) { user(login: $login) { contributionsCollection { contributionYears } } }`,
+      { login: username },
+    );
+    const list = years.user?.contributionsCollection?.contributionYears;
+    if (!list) throw new Error(`GitHub returned no contribution years for ${username}`);
+    if (list.length === 0) return 0;
+
+    const now = new Date();
+    const window = (year: number) => {
+      const end = year === now.getUTCFullYear() ? now : new Date(Date.UTC(year, 11, 31, 23, 59, 59));
+      return `from: "${year}-01-01T00:00:00Z", to: "${end.toISOString()}"`;
+    };
+    const fields = list.map((year) => `y${year}: contributionsCollection(${window(year)}) { contributionCalendar { totalContributions } }`);
+    const data = await this.octokit.graphql<{
+      user?: Record<string, { contributionCalendar?: { totalContributions?: number } } | undefined> | null;
+    }>(`query($login: String!) { user(login: $login) { ${fields.join("\n")} } }`, { login: username });
+
+    return list.reduce((total, year) => {
+      const count = data.user?.[`y${year}`]?.contributionCalendar?.totalContributions;
+      // Not zero: a missing year saved as zero would drop the member down the leaderboard until the next sync.
+      if (count === undefined) throw new Error(`GitHub returned no ${year} contributions for ${username}`);
+      return total + count;
+    }, 0);
+  }
+
   async getContributionCalendar(username: string): Promise<ContributionCalendar> {
     const query = `
       query($username: String!) {
@@ -482,9 +513,10 @@ export class GitHubService {
   }
 
   async getUserContributions(username: string): Promise<GitHubContributionStats> {
-    const [repositories, calendar, recentActivity] = await Promise.all([
+    const [repositories, calendar, lifetimeContributions, recentActivity] = await Promise.all([
       this.getUserRepositories(username),
       this.getContributionCalendar(username),
+      this.getLifetimeContributions(username),
       this.getRecentActivity(username),
     ]);
     const languages = await this.getTopLanguages(username, repositories);
@@ -513,7 +545,7 @@ export class GitHubService {
     ]);
 
     return {
-      totalCommits: calendar.totalContributions,
+      totalCommits: lifetimeContributions,
       totalPRs,
       totalIssues,
       totalReviews: 0,
@@ -565,7 +597,7 @@ export class GitHubService {
   }
 
   /**
-   * A cheap "has anything changed?" check, used by the live poll. It costs about two API points and returns only the numbers that matter:
+   * A cheap "has anything changed?" check, used by the live poll. It costs a few API points and returns only the numbers that matter:
    * the same three totals a full sync stores (so they can be compared directly), and the id of the newest public event.
    *
    * The events request is conditional. When nothing has happened since `etag`, GitHub answers 304 and does not count it against the rate limit.
@@ -573,17 +605,16 @@ export class GitHubService {
    */
   async probe(username: string, etag?: string) {
     const totals = this.octokit.graphql<{
-      user?: { contributionsCollection?: { contributionCalendar?: { totalContributions?: number } } } | null;
       prs?: { issueCount?: number };
       issues?: { issueCount?: number };
     }>(
-      `query($login: String!, $prs: String!, $issues: String!) {
-        user(login: $login) { contributionsCollection { contributionCalendar { totalContributions } } }
+      `query($prs: String!, $issues: String!) {
         prs: search(type: ISSUE, query: $prs, first: 1) { issueCount }
         issues: search(type: ISSUE, query: $issues, first: 1) { issueCount }
       }`,
-      { login: username, prs: `author:${username} is:pr`, issues: `author:${username} is:issue` },
+      { prs: `author:${username} is:pr`, issues: `author:${username} is:issue` },
     );
+    const contributions = this.getLifetimeContributions(username);
 
     const events = this.octokit
       .request("GET /users/{username}/events/public", { username, per_page: 1, headers: etag ? { "if-none-match": etag } : {} })
@@ -594,13 +625,12 @@ export class GitHubService {
         return { modified: false as const };
       });
 
-    const [data, latest] = await Promise.all([totals, events]);
-    const contributions = data.user?.contributionsCollection?.contributionCalendar?.totalContributions;
-    if (contributions === undefined || data.prs?.issueCount === undefined || data.issues?.issueCount === undefined) {
+    const [data, commits, latest] = await Promise.all([totals, contributions, events]);
+    if (data.prs?.issueCount === undefined || data.issues?.issueCount === undefined) {
       throw new Error(`GitHub returned no totals for ${username}`);
     }
 
-    return { commits: contributions, pullRequests: data.prs.issueCount, issues: data.issues.issueCount, events: latest };
+    return { commits, pullRequests: data.prs.issueCount, issues: data.issues.issueCount, events: latest };
   }
 
   async fetchUserSnapshot(githubUsername: string) {
